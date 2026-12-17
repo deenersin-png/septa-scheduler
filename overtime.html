@@ -403,7 +403,7 @@ function fillDepots() {
   sel.innerHTML = curDistricts.map(d => {
     const label = d.label || d.name;
     const n = entries.filter(e => e.iso >= t && depotMatches(e.depot, label)).length;
-    return '<option value="' + esc(label) + '">' + esc(label) + (n ? ' · ' + n + (n === 1 ? ' run' : ' runs') : '') + '</option>';
+    return '<option value="' + esc(label) + '">' + esc(label) + (n ? ' · ' + n + (n === 1 ? ' run' : ' runs') : ' · Check at the dispatcher window') + '</option>';
   }).join('');
   if (cur && curDistricts.some(d => (d.label || d.name) === cur)) sel.value = cur;
 }
