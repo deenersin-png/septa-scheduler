@@ -328,12 +328,12 @@ function render() {
   const past = items.filter(x => x.e.iso < t).length;
   const pastBtn = past && !showPast ? '<button type="button" class="ot-past" id="otPastBtn">Show past dates (' + past + ' runs)</button>' : '';
   if (!items.length) {
-    box.innerHTML = '<div class="ot-msg"><b>No overtime runs posted for ' + esc(label) + '.</b><br>Pick another depot above.</div>';
+    box.innerHTML = '<div class="ot-msg"><b>Check at the dispatcher window.</b></div>';
     return;
   }
   if (!list.length) {
     let why = 'No runs match your filters.';
-    if (!base.length) why = 'No upcoming holiday overtime for ' + esc(label) + '.';
+    if (!base.length) why = '<b>Check at the dispatcher window.</b>';
     box.innerHTML = '<div class="ot-msg">' + why + '</div>' + pastBtn;
     return;
   }
