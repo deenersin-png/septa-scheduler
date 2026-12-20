@@ -5,6 +5,11 @@ name: Mirror to new repo
 on:
   push:
     branches: [main]
+  # The Relief tabs Action commits data/relief.json with the built-in token,
+  # and such pushes never start this workflow: mirror again once it is done.
+  workflow_run:
+    workflows: ["Relief tabs"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
