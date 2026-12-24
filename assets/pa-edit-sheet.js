@@ -13,6 +13,7 @@
 import * as S from './pa-schedule.js';
 import * as A from './pa-assignments.js';
 import * as SR from './pa-short-runs.js';
+import { loadMilesFor, milesOfRun } from './pa-miles.js';
 
 const cfg = { profile: null, onSaved: null, onClosed: null, dayNotes: null };
 let overlay = null, msgEl = null;
@@ -46,6 +47,7 @@ const HOLIDAY_KINDS = new Set(['holiday-off', 'holiday-worked', 'worked-holiday'
 // time worked). Required on a Late allowance day, optional on the others.
 const LATE_OK = new Set(['late', 'overtime', 'holiday-worked', 'worked-holiday']);
 const DAY_TYPES = [['weekday', 'Weekday schedule'], ['saturday', 'Saturday schedule'], ['sunday', 'Sunday schedule']];
+const ALT_TYPE = ['alternate', 'Alternate schedule'];   // depots with alternate paddles, weekdays
 
 // ---- shared lookups -------------------------------------------------------
 
@@ -409,6 +411,7 @@ export function dayForm(r, opts = {}) {
       DAY_TYPES.forEach(([v, l]) => { const oo = el('option', null, l + (v === r.dayType ? ' (this day)' : '')); oo.value = v; if (v === st.runDayType) oo.selected = true; sDt.appendChild(oo); });
       sDt.addEventListener('change', () => { st.runDayType = sDt.value; doLookup(); });
       fDt.appendChild(sDt); row.appendChild(fDt);
+      addAlternate(sDt);
       fields.appendChild(row);
 
       const lk = el('div', 'lookup'); lkEl = lk; fields.appendChild(lk);
@@ -485,6 +488,34 @@ export function dayForm(r, opts = {}) {
     }
   }
 
+  // "Alternate schedule": a weekday can be worked from the depot's alternate
+  // paddle. Added once the app knows the depot has one; on SEPTA's alternate
+  // days it is the one marked "(this day)". A day saved as alternate shows it
+  // at once, so opening the day never changes it.
+  async function addAlternate(sel) {
+    const add = () => {
+      let o = [...sel.options].find(x => x.value === 'alternate');
+      if (!o) { o = el('option', null, ALT_TYPE[1]); o.value = 'alternate'; sel.appendChild(o); }
+      sel.value = st.runDayType;
+      return o;
+    };
+    if (st.runDayType === 'alternate') add();
+    if (r.dayType !== 'weekday') return;
+    try {
+      const { slug } = await slugForDate(depotKey, r.date);
+      if (!slug || !(await S.alternateSlug(slug))) return;
+      const o = add();
+      if (await S.isAlternateWeekday(r.date)) {
+        o.textContent = ALT_TYPE[1] + ' (this day)';
+        const wk = [...sel.options].find(x => x.value === 'weekday');
+        if (wk) wk.textContent = 'Weekday schedule (regular)';
+      }
+    } catch (_) {}
+  }
+  // The day's own schedule, for the short-run rule: a short run comes from
+  // the same paddle as an alternate run.
+  const shortDay = () => (st.runDayType === 'alternate' ? 'alternate' : r.dayType);
+
   // Late minutes typed (0 / empty removes them; a Late allowance day without
   // minutes becomes a normal day). Saving writes the whole extras list and
   // the kind, so the saved copy loses the minutes too.
@@ -496,10 +527,27 @@ export function dayForm(r, opts = {}) {
     drawFields(); drawPay();
   }
 
+  async function milesFor(run) {
+    const { slug } = await slugForDate(depotKey, r.date);
+    return milesOfRun(run, await loadMilesFor({ ...run, slug }));
+  }
+  /** "Sched 7.78 h · 49.4 miles · 0.17 h/mile": the Schedule tab's other columns. */
+  function schedLine(b) {
+    if (!b.working || !st.run) return '';
+    const route = st.run.pieces.reduce((s, p) => s + (p.startMin != null && p.endMin != null ? p.endMin - p.startMin : 0), 0);
+    return '<br>Sched <b>' + (route / 60).toFixed(2) + ' h</b>'
+      + (st.miles ? ' · <b>' + st.miles.toFixed(1) + '</b> miles · <b>' + (b.workedMin / 60 / st.miles).toFixed(2) + '</b> h/mile' : '')
+      + (b.shortMin ? ' (run ' + esc(st.runNo) + ' only)' : '');
+  }
+
   async function doLookup() {
     const lk = lkEl;
     if (!lk) return;
-    st.run = await lookupLine(lk, st.runDayType, st.runNo, r.date, depotKey);
+    const [dt, no] = [st.runDayType, st.runNo];
+    const run = await lookupLine(lk, dt, no, r.date, depotKey);
+    if (dt !== st.runDayType || no !== st.runNo) return;   // changed meanwhile: the newer lookup answers
+    st.run = run; st.miles = 0;
+    if (run) milesFor(run).then(mi => { if (st.run === run) { st.miles = mi; drawPay(); } }).catch(() => {});
     const iH = iHEl;
     if (iH && st.run && st.hoursMin == null) iH.value = hoursStr(Math.round(st.run.payHours * 60));
     if (iH && !st.run) iH.placeholder = 'run not in paddle - enter hours';
@@ -542,7 +590,7 @@ export function dayForm(r, opts = {}) {
     }
     head();
     // Short runs go on their own kind of day: this day's schedule decides.
-    const dt = r.dayType, Dt = dt === 'weekday' ? 'weekday' : S.dayLabel(dt);
+    const dt = shortDay(), Dt = dt === 'weekday' ? 'weekday' : S.dayLabel(dt);
     const sel = el('select', 'pa-select');
     const none = el('option', null, 'None'); none.value = ''; sel.appendChild(none);
     sel.disabled = true;
@@ -568,6 +616,7 @@ export function dayForm(r, opts = {}) {
     sel.disabled = false;
     const show = () => {
       st.shortObj = st.shortRun ? (list.find(x => x.runNo === String(st.shortRun.runNo)) || null) : null;
+      if (st.shortObj && st.shortRun.runDayType !== dt) st.shortRun = { ...st.shortRun, runDayType: dt };
       info.className = 'lookup' + (st.shortRun && !st.shortObj ? ' warn' : st.shortObj ? ' ok' : '');
       info.textContent = st.shortObj ? 'Added on top of run ' + st.runNo + ': ' + shortRunText(st.shortRun, st.shortObj).replace(/^RUN \S+ · /, '')
         : st.shortRun ? 'Run ' + st.shortRun.runNo + ' can’t go with run ' + st.runNo + ': it is not a short run in the ' + Dt + ' paddle, or its times overlap your run. Choose another or None.'
@@ -692,7 +741,7 @@ export function dayForm(r, opts = {}) {
       : '0.00 h';
     pay.innerHTML = workLine(b) + '<br>Paid ' + (st.payOverrideMin != null
       ? '<b>' + (st.payOverrideMin / 60).toFixed(2) + ' h</b> set by hand (worked out: ' + calc + ')'
-      : calc.replace(/= ([\d.]+ h)$/, '= <b>$1</b>').replace(/^0\.00 h$/, '<b>0.00 h</b>'));
+      : calc.replace(/= ([\d.]+ h)$/, '= <b>$1</b>').replace(/^0\.00 h$/, '<b>0.00 h</b>')) + schedLine(b);
   }
 
   // ---- the answer
@@ -708,11 +757,11 @@ export function dayForm(r, opts = {}) {
     if (b.personal && !b.personalMin) return { error: st.run || st.hoursMin != null ? 'Enter the hours paid for the personal holiday.' : 'Run ' + st.runNo + ' is not in the paddle (or still loading). Enter the hours.' };
     // The day's runs must be an allowed combination (checked again, from
     // the paddle, by A.saveAssignment / A.saveDays before anything is written).
-    const shortRun = b.working && st.shortRun ? { runNo: String(st.shortRun.runNo), runDayType: st.shortRun.runDayType || r.dayType } : null;
+    const shortRun = b.working && st.shortRun ? { runNo: String(st.shortRun.runNo), runDayType: st.shortRun.runDayType || shortDay() } : null;
     // A short run whose paddle run is not in hand yet is left to that check.
     if (b.working && st.rules && st.rules.loaded && (shortRun ? !!st.shortObj : !!st.run)) {
       const msg = A.checkDayRuns({
-        runNo: st.runNo, payHours: st.run ? st.run.payHours : null, run: st.run, dayType: r.dayType,
+        runNo: st.runNo, payHours: st.run ? st.run.payHours : null, run: st.run, dayType: shortDay(),
         shortRun: shortRun ? { runNo: shortRun.runNo, payHours: st.shortObj ? st.shortObj.payHours : null, run: st.shortObj, runDayType: shortRun.runDayType } : null
       }, st.rules);
       if (msg) return { error: msg };
