@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 import {
   checkOffer, buildOffer, restProblem, shiftOf, excludedRoute, weekChoices, openDates,
-  describeWants, sameDepot, OWL
+  describeWants, sameDepot, hoursText, named, OWL
 } from '../pa-swap.js';
 
 // Week of Sun 2026-11-01 .. Sat 2026-11-07. "Today" is the Sunday.
@@ -205,7 +205,7 @@ test('same day: any other run that day inside the time window, rest checked both
   assert.match(checkOffer(offer, who('p', { [TUE]: card(TUE, 105, 330, 840), [WED]: card(WED, 7, 300, 800) }), TODAY).reason, /You would get only 5h/);
 });
 
-test('two-hour cutoff and this week only', async () => {
+test('two-hour cutoff, and this week or next only', async () => {
   const { runInCutoff, pastCutoff, CUTOFF_TEXT } = await import('../pa-swap.js');
   const { minToMs } = await import('../pa-schedule.js');
   const give = card(SUN, 101, 600, 1100);                       // Sunday 10:00 AM
@@ -218,7 +218,13 @@ test('two-hour cutoff and this week only', async () => {
   assert.equal(pastCutoff({ ...ok.doc, status: 'arranged' }, minToMs(SUN, 480)), false);
   // Later days have no cutoff today.
   assert.equal(runInCutoff(card(MON, 101, 300, 800), minToMs(SUN, 1000)), false);
-  assert.match(buildOffer({ kind: 'give', give: card(NEXT_MON, 1, 360, 800), wants: [{ type: 'same' }] }, who('me', {}), TODAY).error, /this week only/);
+  const next = buildOffer({ kind: 'give', give: card(NEXT_MON, 1, 360, 800), wants: [{ type: 'day', date: '2026-11-10' }] }, who('me', {}), TODAY);
+  assert.equal(next.error, undefined);
+  assert.equal(next.doc.weekStart, '2026-11-08');
+  // Still one week per swap, and nothing past next Saturday.
+  assert.match(buildOffer({ kind: 'give', give: card(NEXT_MON, 1, 360, 800), wants: [{ type: 'day', date: SAT }] }, who('me', {}), TODAY).error, /same week/);
+  assert.equal(buildOffer({ kind: 'give', give: card('2026-11-14', 1, 360, 800), wants: [{ type: 'same' }] }, who('me', {}), TODAY).error, undefined);
+  assert.match(buildOffer({ kind: 'give', give: card('2026-11-15', 1, 360, 800), wants: [{ type: 'same' }] }, who('me', {}), TODAY).error, /this week and next week only/);
 });
 
 test('the hours I can work: 8 hours after my run the day before, 8 hours before the day after', async () => {
@@ -236,4 +242,27 @@ test('the hours I can work: 8 hours after my run the day before, 8 hours before 
   assert.equal(wed.latestMin, 1290);
   // An early finish the day before sets no limit.
   assert.equal(restWindow(who('me', { [MON]: card(MON, 1, 300, 800) }).day, [TUE], null).earliestMin, null);
+});
+
+test('green lists every day that fits, red says why for each day', () => {
+  const both = who('pat', { [THU]: card(THU, 400, 420, 900), [FRI]: card(FRI, 401, 420, 900), [SAT]: 'off' });
+  assert.deepEqual(checkOffer(deenOffer(), both, TODAY).options.map(x => [x.want, x.myCard.runNo]), [[0, '400'], [1, '401']]);
+
+  const late = who('pat', { [THU]: card(THU, 400, 420, 1200), [SAT]: 'off' });
+  const r = checkOffer(deenOffer({ prefs: { latestMin: 960 } }), late, TODAY);
+  assert.equal(r.color, 'red');
+  assert.deepEqual(r.reasons.map(x => x.date), [THU, FRI]);
+  assert.match(r.reasons[0].reason, /finish by 4:00 PM/);
+  assert.match(r.reasons[1].reason, /You are off Friday/);
+
+  // The same reason for both days is said once.
+  const works = who('pat', { [THU]: card(THU, 400, 420, 900), [SAT]: card(SAT, 500, 420, 900) });
+  assert.equal(checkOffer(deenOffer(), works, TODAY).reasons.length, 1);
+});
+
+test('hours say the evening before, and reasons can carry the poster name', () => {
+  assert.equal(hoursText(card(THU, 1, 360, 870)), '6:00 AM – 2:30 PM');
+  assert.equal(hoursText(card(THU, 1, -30, 420)), 'Wed 11:30 PM – 7:00 AM');
+  assert.equal(named('Starts 5:00 AM, poster wants no earlier than 6:00 AM', 'Pat'), 'Starts 5:00 AM, Pat wants no earlier than 6:00 AM');
+  assert.equal(named('The poster already works Friday', 'Pat'), 'Pat already works Friday');
 });
