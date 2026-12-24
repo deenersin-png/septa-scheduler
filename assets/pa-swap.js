@@ -75,13 +75,6 @@ export const SHIFTS = { early: 'Early', mid: 'Midday', late: 'Late', night: 'Nig
 /** Pseudo-route for the night liners (paddles label them "L1 OWL"). */
 export const OWL = 'OWL';
 
-export const REPORT_REASONS = {
-  fake: 'Not a real run / fake offer',
-  rude: 'Rude or abusive',
-  spam: 'Spam or selling',
-  other: 'Something else'
-};
-
 // ---- week rule ------------------------------------------------------------
 // A swap lives inside ONE work week, Sunday through Saturday (pay week starts
 // Sunday, see pa-store WEEK_STARTS_ON). Current or future weeks only, never a
@@ -472,13 +465,6 @@ export function describePrefs(prefs) {
   if (p.latestMin != null) out.push('Done by ' + fmtClock(p.latestMin));
   return out;
 }
-
-/** The headline, e.g. "Tue 10/28 · run 209 for Mon". */
-export function headline(offer) {
-  return (offer.kind === 'dayoff' ? 'Wants ' + longDay(offer.give.date) + ' off' : 'Giving up ' + longDay(offer.give.date));
-}
-
-export const STATUS_LABELS = { open: 'Open', matched: 'Talking', arranged: 'Arranged', cancelled: 'Cancelled', hidden: 'Hidden', expired: 'Expired' };
 
 export const DISPATCH_REMINDER = 'This app does not approve swaps. Both of you must still get the swap approved by the dispatcher before it counts.';
 
