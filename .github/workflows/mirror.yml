@@ -5,10 +5,10 @@ name: Mirror to new repo
 on:
   push:
     branches: [main]
-  # The Relief tabs and Paddle PDFs Actions commit data with the built-in token,
+  # The Relief tabs, Paddle PDFs and Swap pages Actions commit data with the built-in token,
   # and such pushes never start this workflow: mirror again once they are done.
   workflow_run:
-    workflows: ["Relief tabs", "Paddle PDFs"]
+    workflows: ["Relief tabs", "Paddle PDFs", "Swap pages"]
     types: [completed]
   workflow_dispatch:
 
