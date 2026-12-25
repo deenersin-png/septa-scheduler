@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Print paddle</title>
+<script src="analytics.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<!--
+  Printable paddle: one operator's whole run on paper, easier to read than
+  SEPTA's paddle, with what the app knows on top of it - for every trip its
+  number, the leader (block, run, leaving time, minutes ahead) and
+  the follower. Open as print-paddle.html?depot=<depot key>&run=<run>&date=YYYY-MM-DD
+  (My Run links here); with no run it shows a small form. "Print / Save as
+  PDF" is the browser's print dialog, which saves a PDF on every phone and
+  computer. Scheduled times only (pa-schedule.js), no live data.
+-->
+<style>
+  :root{--ink:#111;--soft:#555;--line:#bbb;--band:#eef1f5;--accent:#1d4ed8}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:#d9dde3;color:var(--ink);font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .bar{position:sticky;top:0;z-index:5;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:#0f172a;color:#fff}
+  .bar a,.bar button,.bar select{font:600 14px Inter,sans-serif;border-radius:8px;padding:9px 14px;text-decoration:none;cursor:pointer;border:0}
+  .bar .back{color:#cbd5e1;background:transparent;padding-left:0}
+  .bar .print{background:#3b82f6;color:#fff;margin-left:auto}
+  .bar .hint{font-size:12px;color:#94a3b8;flex-basis:100%}
+  .sheet{background:#fff;max-width:11in;margin:14px auto 40px;padding:.45in .45in .5in;box-shadow:0 2px 14px rgba(0,0,0,.18)}
+  .msg{padding:30px 0;text-align:center;color:var(--soft);font-size:15px}
+  .err{color:#b91c1c}
+
+  h1{margin:0;font-size:26px;font-weight:800;letter-spacing:-.01em}
+  .sub{margin-top:3px;font-size:13px;color:var(--soft)}
+  .top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;border-bottom:3px solid var(--ink);padding-bottom:8px}
+  .top .brand{font-size:11px;color:var(--soft);text-align:right;line-height:1.4}
+  .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:0;border:1.5px solid var(--ink);border-radius:6px;margin:12px 0 14px;overflow:hidden}
+  .facts div{padding:6px 8px;border-right:1px solid var(--line)}
+  .facts div:last-child{border-right:0}
+  .facts b{display:block;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--soft)}
+  .facts span{font-size:17px;font-weight:800;white-space:nowrap}
+
+  .piece{margin:0 0 16px;break-inside:auto}
+  .ph{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;background:#fff;color:var(--ink);border:2px solid var(--ink);padding:5px 10px;border-radius:6px}
+  .ph .t{font-size:15px;font-weight:800}
+  .ph .m{font-size:12.5px}
+  .ph .m b{font-weight:700}
+  th.phc{padding:0;border:0;text-transform:none;letter-spacing:0;font-weight:400;color:inherit;text-align:left}
+  .relief{font-size:12px;color:var(--soft);padding:5px 10px;border:1px solid var(--line);border-top:0;background:var(--band);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  thead th{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--soft);text-align:left;padding:5px 6px;border-bottom:1.5px solid var(--ink);background:#fff}
+  tbody td{padding:6px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+  tbody td{border-bottom:0}
+  tbody.trip{break-inside:avoid;page-break-inside:avoid}
+  tbody.trip tr:last-child td{border-bottom:1px solid var(--line)}
+  tbody.trip:nth-of-type(even) td{background:#f6f7f9;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  td.tp{padding-top:0}
+  /* Timepoints: "1:49p Chest & Broad", time first, in even columns so they
+     line up from trip to trip. */
+  .tps{display:grid;grid-template-columns:repeat(auto-fill,minmax(1.3in,1fr));gap:1px 8px;font-size:10.5px;color:#222;line-height:1.45}
+  .tps span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tps b{display:inline-block;min-width:3.35em;margin-right:3px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
+  .lay{font-size:11px;font-weight:700;color:var(--accent);white-space:nowrap;margin-left:10px}
+  .ord{font-weight:800;font-size:14px;white-space:nowrap}
+  .tn{font-size:9.5px;color:#444;line-height:1.25;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* Fixed column widths: the trip label (with From / To, running down
+     beside the timepoints line) is widest; the rest only as wide as they need. */
+  table{table-layout:fixed}
+  col.c1{width:1.3in} col.c2{width:.45in} col.c3{width:1.05in} col.c4{width:2.2in}
+  .tn .fl{font-size:7.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
+  .tm{font-weight:800;font-size:15px;white-space:nowrap}
+  .st{font-size:11.5px;color:#333;line-height:1.25}
+  .ld{white-space:nowrap}
+  .ld .k{font-weight:800}
+  .ld .x{font-size:11px;color:var(--soft)}
+  .ld .lt{font-weight:600}
+  .na{color:#999}
+  .rt{display:inline-block;border:1.5px solid var(--ink);border-radius:4px;padding:0 5px;font-weight:800;font-size:12px}
+
+  .foot{margin-top:8px;font-size:10px;color:var(--soft)}
+  /* Bigger text (a reader's option). */
+  .sheet.big table{font-size:14px} .sheet.big .tm{font-size:17px} .sheet.big .tps{font-size:12.5px;grid-template-columns:repeat(auto-fill,minmax(1.35in,1fr))}
+  .sheet.big .tn{font-size:11px} .sheet.big .ld{font-size:13.5px} .sheet.big col.c1{width:1.5in} .sheet.big col.c4{width:2.5in}
+
+  /* Compact layout: about half a landscape page. */
+  /* One big frame round the whole paddle, hugging its width (folds into a
+     shirt pocket); each piece in its own frame inside it (deen). */
+  .cp{font-size:10px;border:2px solid var(--ink);border-radius:6px;padding:6px 8px;width:fit-content;max-width:100%}
+  /* width 0 / min-width 100%: the title line wraps to the pieces' width instead of widening the frame. */
+  .cp-title{font-size:16px;font-weight:800}
+  .cp-top{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;border-bottom:2px solid var(--ink);padding:1px 0 4px;margin-bottom:8px;font-size:10.5px}
+  .cp-top .cp-day{font-weight:700}
+  .cp-top b{font-size:8.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
+  .cp-piece{margin-bottom:6px;break-inside:avoid;border:1.5px solid var(--ink);border-radius:5px;padding:4px 6px}
+  .cp-h{border:1.5px solid var(--ink);border-radius:4px;padding:2px 6px;font-size:10.5px;font-weight:600;display:inline-block;margin-bottom:2px}
+  .cg-rt{font-size:9.5px;font-weight:800;margin:3px 0 1px}
+  table.cg{table-layout:auto;width:auto;font-size:10px;border-collapse:collapse}
+  table.cg th{font-size:8px;line-height:1.1;font-weight:500;letter-spacing:0;text-transform:none;color:#333;text-align:center;vertical-align:bottom;padding:2px 3px;border-bottom:1px solid var(--ink)}
+  table.cg td{padding:1px 3px;border-bottom:1px solid #ddd;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:400;font-size:11.5px}
+  table.cg th b{font-weight:800;color:var(--ink)}
+  table.cg td.t{text-align:right}
+  table.cg td.b{padding-right:1px}
+  table.cg .ly{font-weight:400;font-size:9px;color:var(--accent)}
+  table.cg td.ar{font-weight:800;padding:1px 2px;text-align:center}
+  table.cg td.x{color:#333;font-weight:400}
+  /* Every other row framed, not shaded: a grey fill prints too dark (deen). */
+  table.cg tbody tr:nth-child(even) td{border-top:1px solid var(--ink);border-bottom:1px solid var(--ink)}
+  table.cg tbody tr:nth-child(even) td:first-child{border-left:1px solid var(--ink)}
+  table.cg tbody tr:nth-child(even) td:last-child{border-right:1px solid var(--ink)}
+  /* Heading options (?hdr=): 1 small headings, bigger times; 2 tiny headings,
+     big times; 3 full names turned sideways, big times. */
+  .hdr1 table.cg th{font-size:7px} .hdr1 table.cg td{font-size:13px}
+  .hdr2 table.cg th{font-size:6px;line-height:1.05} .hdr2 table.cg td{font-size:15px}
+  .hdr3 table.cg th:not(.lf){font-size:7.5px;white-space:nowrap;vertical-align:bottom;text-align:center;padding:3px 1px}
+  .hdr3 table.cg th .v{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);text-align:left}
+  .hdr3 table.cg td{font-size:15px}
+  .hdr1 table.cg .ly,.hdr2 table.cg .ly,.hdr3 table.cg .ly{font-size:.75em}
+  .sheet.big .cp, .sheet.big table.cg{font-size:12px} .sheet.big table.cg th{font-size:9.5px}
+
+  /* "Customize" panel: what goes on the paddle, kept on this device. */
+  .bar .cust{background:#1e293b;color:#e2e8f0}
+  .opts{display:none;flex-basis:100%;flex-wrap:wrap;gap:6px 14px;padding:8px 2px 2px;font-size:13px}
+  .opts.open{display:flex}
+  .opts label{display:inline-flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap}
+  .opts input{width:16px;height:16px}
+
+  form.pick{display:grid;gap:10px;max-width:360px;margin:10px auto}
+  form.pick label{font-size:12px;font-weight:700;color:var(--soft);display:grid;gap:4px}
+  form.pick select,form.pick input{font:16px Inter,sans-serif;padding:8px;border:1px solid var(--line);border-radius:6px}
+  form.pick button{font:700 15px Inter,sans-serif;padding:10px;border:0;border-radius:8px;background:#3b82f6;color:#fff}
+
+  /* Phone: the same sheet as the printout, shrunk to the screen width
+     (pinch to zoom), so it looks exactly like the PDF. */
+  @media screen and (max-width:11.1in){
+    .sheet{width:11in;max-width:none;margin:0;box-shadow:none;transform-origin:0 0}
+    .septa-page{width:auto;max-width:100%;margin:10px 0}
+  }
+  .pick2{display:inline-flex;gap:12px;align-items:center;font-size:13px;margin-left:auto}
+  .pick2 label{display:inline-flex;gap:5px;align-items:center;cursor:pointer;white-space:nowrap}
+  .pick2 input{width:16px;height:16px}
+  .pick2:not([hidden]) + .print{margin-left:0}
+  .septa-page{max-width:11in;padding:.4in;text-align:center}
+  .septa-page img{width:100%;height:auto;display:block;border:1px solid var(--line)}
+  .septa-page .msg{font-size:13px;color:var(--soft);text-align:left}
+  body.no-ours #sheet, body.no-septa #septa{opacity:.35}
+  @page{size:letter landscape;margin:.4in}
+  @media print{
+    html,body{background:#fff}
+    .bar,.opts{display:none!important}
+    .sheet{box-shadow:none;margin:0;padding:0;max-width:none}
+    .septa-page{break-before:page}
+    .septa-page img{border:0;max-height:7.6in;width:auto;max-width:100%;margin:0 auto}
+    body.no-ours #sheet{display:none} body.no-ours .septa-page{break-before:auto}
+    body.no-septa #septa{display:none}
+    thead{display:table-header-group}
+  }
+</style>
+</head>
+<body>
+<div class="bar">
+  <a class="back" href="home.html">‹ My Run</a>
+  <span class="pick2" id="pick2" hidden>Print:
+    <label><input type="checkbox" id="pOurs" checked> This paddle</label>
+    <label><input type="checkbox" id="pSepta" checked> SEPTA paddle</label></span>
+  <button class="print" id="print" type="button" disabled>🖨 Print / Save as PDF</button>
+  <div class="hint">In the print window choose your printer, or “Save as PDF”.</div>
+</div>
+<div class="sheet" id="sheet"><div class="msg">Loading the paddle…</div></div>
+<!-- The run's first page of SEPTA's own paddle, to compare and print (deen). -->
+<div class="sheet septa-page" id="septa" hidden></div>
+
+<script src="assets/pa-trip-num.js"></script>
+<script type="module">
+import * as S from './assets/pa-schedule.js';
+import * as MT from './assets/pa-my-trips.js';
+import * as C from './assets/pa-live-cards.js';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const q = new URLSearchParams(location.search);
+const sheet = $('sheet');
+$('print').addEventListener('click', () => window.print());
+// Narrow screens: scale the letter-size sheet down to fit (zoom keeps the page
+// height right; print is untouched - zoom is set for the screen only).
+function fitSheet() {
+  const w = document.documentElement.clientWidth, full = 11 * 96;
+  sheet.style.zoom = w < full + 10 ? String(w / full) : '';
+}
+addEventListener('resize', fitSheet);
+addEventListener('beforeprint', () => { sheet.style.zoom = ''; });
+addEventListener('afterprint', fitSheet);
+fitSheet();
+
+// One standard paddle for everyone: the compact layout, everything on, no
+// options (deen, Dec 24). The detailed layout stays reachable as
+// ?layout=detail for comparing.
+const opts = { layout: q.get('layout') === 'detail' ? 'detail' : 'compact', facts: true, fromTo: true, rt: true, lay: true, tps: true, ldr: true, fol: true, big: false };
+let model = null;
+
+// The paddle's own words for how a piece starts / ends.
+// deen: RE / RW / RS / RN = street relief east / west / south / north; CG =
+// route change on the same bus, same run. Any other code shows as printed.
+const TYPE = { O: 'Pull out', I: 'Pull in', CG: 'Route change', RE: 'Street relief East', RW: 'Street relief West', RS: 'Street relief South', RN: 'Street relief North' };
+const isRelief = c => /^R[EWSN]$/i.test(String(c || ''));
+const typeText = c => { c = String(c || '').toUpperCase(); return TYPE[c] || c; };
+const ordinal = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th');
+const clk = m => m == null ? '' : S.fmtClock(((m % 1440) + 1440) % 1440);
+// "1Hrs 29Min" -> "1:29".
+const swingText = t => { const m = String(t || '').match(/(\d+)\s*H\w*\s*(\d+)\s*M/i); return m ? m[1] + ':' + m[2].padStart(2, '0') : String(t || ''); };
+const cleanTime = t => String(t || '').replace(/^0(\d:)/, '$1');
+
+// ---- no run asked for: a small form ---------------------------------------
+async function showForm(msg) {
+  const today = S.todayIso();
+  let opts = '';
+  try {
+    const season = S.seasonFor(await S.loadSeasons(), today);
+    const ds = season ? await S.loadManifest(season) : [];
+    opts = ds.map(d => `<option value="${esc(S.depotKeyOf(d.name))}"${S.depotKeyOf(d.name) === q.get('depot') ? ' selected' : ''}>${esc(d.label || d.name)}</option>`).join('');
+  } catch (_) {}
+  sheet.innerHTML = `<h1>Print a paddle</h1>${msg ? `<div class="msg err">${esc(msg)}</div>` : ''}
+    <form class="pick" method="get">
+      <label>Depot <select name="depot" required>${opts}</select></label>
+      <label>Run number <input name="run" inputmode="numeric" required value="${esc(q.get('run') || '')}"></label>
+      <label>Date <input name="date" type="date" required value="${esc(q.get('date') || today)}"></label>
+      <button type="submit">Show paddle</button>
+    </form>`;
+}
+
+// ---- every district's runs per block: who drives each block when ----------
+// block -> [{ runno, depot, startMin, endMin, potype, pitype, pot, pit }] and
+// block -> first pull-out clock.
+async function blockIndex(districts, dayType, iso) {
+  const pieces = new Map(), firstOut = new Map();
+  await Promise.all((await S.districtsForDay(districts, dayType)).map(async ({ d, slug, day }) => {
+    let m; try { m = await S.loadPaddle(slug, day, iso); } catch (_) { return; }
+    for (const row of m.values()) {
+      const run = S.normalizeRun(row, day);
+      if (!run) continue;
+      for (const p of run.pieces) {
+        if (!p.block || p.block === '0') continue;
+        if (!pieces.has(p.block)) pieces.set(p.block, []);
+        pieces.get(p.block).push({ runno: run.runNo, depot: d.label || d.name, startMin: p.startMin, endMin: p.endMin,
+          potype: p.startType, pitype: p.endType, pot: p.startClock, pit: p.endClock });
+        if (String(p.startType).toUpperCase() === 'O' && p.startMin != null) {
+          const k = ((p.startMin % 1440) + 1440) % 1440;
+          const was = firstOut.get(p.block);
+          if (!was || k < was.k) firstOut.set(p.block, { k, clock: p.startClock });
+        }
+      }
+    }
+  }));
+  for (const l of pieces.values()) l.sort((a, b) => a.startMin - b.startMin);
+  return { pieces, firstOut };
+}
+// The run driving `block` at minute `s` (GTFS clock: may be +1440 / -1440 off the paddle's).
+function runAt(idx, block, s) {
+  const l = idx.pieces.get(String(block)) || [];
+  for (const d of [0, -1440, 1440, -2880]) {
+    const hit = l.find(p => p.startMin != null && p.endMin != null && s + d >= p.startMin - 3 && s + d <= p.endMin + 3);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// Timepoints (the paddle's columns) for a trip, from septa-gtfs stops/<route>.json.
+const stopFiles = new Map();
+function stopFile(route) {
+  if (!stopFiles.has(route)) stopFiles.set(route, fetch(S.GTFS_BASE + '/stops/' + encodeURIComponent(route) + '.json').then(r => r.ok ? r.json() : null).catch(() => null));
+  return stopFiles.get(route);
+}
+const shortStop = n => String(n || '')
+  .replace(/\s*-\s*(FS|NS|MBFS|MBNS|MB)\b.*$/i, '')
+  .replace(/\s*(Boarding Area|North Berth|South Berth|Berth|Bay|Platform)\s*\w*$/i, '')
+  .replace(/Transportation Center/i, 'TC').replace(/Transit Center/i, 'TC')
+  .replace(/\bAv\b/g, 'Av').trim();
+// Timepoint names cut down for the line under a trip: "Chestnut St & Broad
+// St" -> "Chest & Broad" (street words dropped, long names shortened).
+const WORD = { chestnut: 'Chest', germantown: 'Gtn', wissahickon: 'Wiss', terminal: 'Term', transportation: 'Trans', center: 'Ctr', north: 'N', south: 'S', east: 'E', west: 'W', malvern: 'Malv', belmont: 'Belm', houghton: 'Hough', loop: 'Loop', station: 'Sta', avenue: 'Av' };
+const DROP = /^(st|av|ave|blvd|rd|dr|ln|pkwy|pike|street|road|drive|lane)$/i;
+function tinyStop(n) {
+  return shortStop(n).split(/\s*&\s*/).map(side => side.split(/\s+/).filter(w => !DROP.test(w)).map(w => {
+    const k = w.toLowerCase();
+    if (WORD[k]) return WORD[k];
+    return w.length > 8 ? w.slice(0, 5) : w;
+  }).join(' ')).filter(Boolean).join(' & ');
+}
+async function timepoints(route, ids, shift) {
+  const j = await stopFile(route);
+  if (!j || !j.t) return [];
+  let v = null;
+  for (const id of ids || []) {
+    v = j.t[id] || null;
+    if (!v) { const k = Object.keys(j.t).find(k => k.replace(/~.*$/, '') === String(id)); if (k) v = j.t[k]; }
+    if (v) break;
+  }
+  if (!v) return [];
+  const pat = j.p[v[0]] || [], off = j.o[v[1]] || [];
+  const out = [];
+  pat.forEach((x, i) => { if (x[2] && off[i] != null) out.push({ name: shortStop((j.s[x[1]] || [])[0]), min: v[2] + off[i] + (shift || 0) }); });
+  return out;
+}
+
+// The bus behind me: the first trip after mine that way, from my first stop if one does.
+function followerForTrip(all, block, trip, pullIns) {
+  let best = null, sameStop = null;
+  for (const t of all) {
+    if (t.block === String(block) || t.route !== trip.route || t.dir !== trip.dir) continue;
+    if (S.isPhantomTrip(t, pullIns)) continue;
+    if (t.s <= trip.s) continue;
+    if (!best || t.s < best.s) best = t;
+    if (trip.first && t.first === trip.first && (!sameStop || t.s < sameStop.s)) sameStop = t;
+  }
+  return sameStop || best;
+}
+
+async function main() {
+  const depotKey = q.get('depot'), runNo = (q.get('run') || '').trim();
+  if (!depotKey || !runNo) return showForm();
+  const overrides = await S.loadCalendarOverrides().catch(() => ({}));
+  // ?day= with no date (the Paddles page): the next date that runs that day
+  // type, so the timepoints and leaders come from a day that really runs it.
+  const wantDay = (q.get('day') || '').toLowerCase();
+  let iso = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') || '') ? q.get('date') : '';
+  if (!iso) {
+    iso = S.todayIso();
+    if (wantDay) for (let i = 0; i < 21; i++) {
+      const d = S.addDays(S.todayIso(), i);
+      if (S.dayTypeFor(d, overrides) === wantDay) { iso = d; break; }
+    }
+  }
+  const dayType = wantDay || S.dayTypeFor(iso, overrides);
+  const { season, slug, district } = await S.slugFor(depotKey, iso);
+  if (!slug) return showForm('No paddle for that depot on ' + S.fmtDate(iso) + '.');
+  const run = await S.getRun(slug, dayType, runNo, iso);
+  if (!run) return showForm('Run ' + runNo + ' is not on the ' + S.dayLabel(dayType) + ' paddle at ' + (district.label || depotKey) + '.');
+
+  const districts = await S.loadManifest(season);
+  const [idx, table] = await Promise.all([blockIndex(districts, dayType, iso), S.loadBlockPaddles(districts, dayType, iso).catch(() => null)]);
+  const pullIns = S.pullInMap(table);
+
+  const pieces = [];
+  const dirOrd = new Map();          // 1st EB, 2nd EB ... across the whole run
+  let tripCount = 0;
+  for (const p of run.pieces) {
+    let trips = [];
+    try { trips = MT.groupTrips((await S.pieceTrips(p, dayType)).map(t => ({ ...t }))); } catch (_) {}
+    let all = [];
+    try { all = await S.routeTrips(S.gtfsRoutesOfLabel(p.routeLabel), dayType, iso); } catch (_) {}
+    const routes = [...new Set(trips.map(t => t.route))];
+    const names = Object.fromEntries(await Promise.all(routes.map(async r => [r, await S.routeDirectionNames(r).catch(() => ({}))])));
+
+    const rows = [];
+    for (const t of trips) {
+      tripCount++;
+      const dir = (names[t.route] || {})[t.dir] || '';
+      const ds = C.dirShort(dir);
+      const n = (dirOrd.get(ds) || 0) + 1; dirOrd.set(ds, n);
+      const gS = t.s - (t.dayShift || 0);
+      const tripIso = MT.tripIso(iso, t);
+      const me = { ...t, s: gS };
+      const ldr = C.leaderForTrip(all, p.block, me, pullIns);
+      const fol = followerForTrip(all, p.block, me, pullIns);
+      const at = x => x ? { block: x.block, time: clk(x.s + (t.dayShift || 0)) } : null;
+      const tps = await timepoints(t.route, t.ids, t.dayShift || 0);
+      // Layover after this trip, until the next one of the piece leaves
+      // (shown beside the arrival time, deen).
+      const nx = trips[trips.indexOf(t) + 1];
+      const lay = nx && nx.s - t.e > 0 ? nx.s - t.e : null;
+      // The timepoints line keeps only the stops in between (the ends' times
+      // are Leaves / Arrives).
+      const mid = tps.length > 2 ? tps.slice(1, -1) : [];
+      rows.push({ ord: ordinal(n) + ' ' + ds, first: shortStop(t.first), last: shortStop(t.last), route: t.route,
+        s: clk(t.s), e: clk(t.e), lay, mid, ldr: at(ldr), fol: at(fol), dirId: t.dir, ds, tps });
+    }
+    pieces.push({ p, rows });
+  }
+  model = { run, iso, dayType, season, district, depotKey, tripCount, nPieces: run.pieces.length, pieces };
+  showSepta(slug, dayType, run.runNo);
+  render();
+  document.title = 'Paddle · Run ' + run.runNo + ' · ' + S.fmtDate(iso);
+  $('print').disabled = false;
+  if (q.get('print') === '1') setTimeout(() => window.print(), 300);
+}
+
+// SEPTA's own paddle, first page of this run: cut from our copy of SEPTA's
+// file (data/paddle-pdfs/, the same copies paddle.html uses) and drawn as a
+// picture, so it prints with this page. No copy: a link to SEPTA's PDF.
+async function showSepta(slug, dayType, runNo) {
+  const box = $('septa');
+  const link = await S.paddleLinkFor(slug, dayType, runNo).catch(() => '');
+  const m = /^https:\/\/www4\.septa\.org\/picking\/pdf\/([\w\/-]+?)(?:\.pdf)?#page=(\d+)/.exec(link || '');
+  if (!m) return;
+  box.hidden = false;
+  box.innerHTML = '<div class="msg">Loading SEPTA’s paddle…</div>';
+  try {
+    const pdfjs = await import('./assets/pdfjs/pdf.min.mjs');
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL('assets/pdfjs/pdf.worker.min.mjs', location.href).href;
+    const doc = await pdfjs.getDocument({ url: 'data/paddle-pdfs/' + m[1] + '.pdf', disableAutoFetch: true }).promise;
+    const page = await doc.getPage(+m[2]);
+    const vp = page.getViewport({ scale: 2.5 });
+    const cv = document.createElement('canvas');
+    cv.width = vp.width; cv.height = vp.height;
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    // Trim the blank paper round the printed part, so it fills a landscape sheet.
+    const cx = cv.getContext('2d'), W = cv.width, H = cv.height, px = cx.getImageData(0, 0, W, H).data;
+    let top = H, bot = -1, lft = W, rgt = -1;
+    for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
+      const i = (y * W + x) * 4;
+      if (px[i] < 200 || px[i + 1] < 200 || px[i + 2] < 200) { if (y < top) top = y; if (y > bot) bot = y; if (x < lft) lft = x; if (x > rgt) rgt = x; }
+    }
+    let out = cv;
+    if (bot > top && rgt > lft) {
+      const pad = 12; top = Math.max(0, top - pad); lft = Math.max(0, lft - pad); bot = Math.min(H, bot + pad); rgt = Math.min(W, rgt + pad);
+      out = document.createElement('canvas'); out.width = rgt - lft; out.height = bot - top;
+      const oc = out.getContext('2d'); oc.fillStyle = '#fff'; oc.fillRect(0, 0, out.width, out.height);
+      oc.drawImage(cv, lft, top, out.width, out.height, 0, 0, out.width, out.height);
+    }
+    const img = new Image();
+    img.alt = 'SEPTA paddle, Run ' + runNo;
+    img.src = out.toDataURL('image/png');
+    box.innerHTML = '';
+    box.append(img);
+    $('pick2').hidden = false;
+  } catch (e) {
+    console.warn(e);
+    box.innerHTML = '<div class="msg">Couldn’t load it here. <a target="_blank" rel="noopener" data-direct href="' + esc(link) + '">Open SEPTA’s PDF</a></div>';
+  }
+}
+const syncPick = () => {
+  document.body.classList.toggle('no-ours', !$('pOurs').checked);
+  document.body.classList.toggle('no-septa', !$('pSepta').checked || $('septa').hidden);
+  $('print').disabled = !$('pOurs').checked && !$('pSepta').checked;
+};
+$('pOurs').addEventListener('change', syncPick);
+$('pSepta').addEventListener('change', syncPick);
+
+// The sheet from the model, with this device's options.
+function render() {
+  sheet.classList.toggle('big', !!opts.big);
+  sheet.classList.toggle('compact', opts.layout === 'compact');
+  for (const k of ['1', '2', '3']) sheet.classList.toggle('hdr' + k, HDR === k);
+  if (opts.layout === 'compact') return renderCompact();
+  const { run, iso, dayType, season, district, depotKey, tripCount, pieces } = model;
+  const cols = [['c1', 'Trip', true], ['c2', 'Rt', opts.rt], ['c3', 'Leaves', true], ['c4', 'Arrives', true], ['c5', 'Leader', opts.ldr], ['c6', 'Follower', opts.fol]].filter(c => c[2]);
+  const who = x => x ? `<div class="ld"><span class="k">Blk ${esc(x.block)}</span> · <span class="lt">${esc(x.time)}</span></div>` : '<span class="na">—</span>';
+  const short = t => t.replace(/ ([AP])M$/, (m, a) => a.toLowerCase());
+  const pieceHtml = pieces.map(({ p, rows }) => {
+    const body = rows.map(r => {
+      const tp = opts.tps && r.mid.length
+        ? `<div class="tps">${r.mid.map(x => `<span><b>${esc(short(clk(x.min)))}</b>${esc(tinyStop(x.name))}</span>`).join('')}</div>` : '';
+      return `<tbody class="trip"><tr>
+        <td${tp ? ' rowspan="2"' : ''}><div class="ord">${esc(r.ord)}</div>
+          ${opts.fromTo ? `<div class="tn"><span class="fl">From</span> ${esc(tinyStop(r.first))}</div><div class="tn"><span class="fl">To</span> ${esc(tinyStop(r.last))}</div>` : ''}</td>
+        ${opts.rt ? `<td><span class="rt">${esc(r.route)}</span></td>` : ''}
+        <td><div class="tm">${esc(r.s)}</div></td>
+        <td><span class="tm">${esc(r.e)}</span>${opts.lay && r.lay != null ? `<span class="lay">${r.lay} min Layover</span>` : ''}</td>
+        ${opts.ldr ? `<td>${who(r.ldr)}</td>` : ''}
+        ${opts.fol ? `<td>${who(r.fol)}</td>` : ''}
+      </tr>${tp ? `<tr><td class="tp" colspan="${cols.length - 1}">${tp}</td></tr>` : ''}</tbody>`;
+    }).join('');
+    const head = `<div class="ph"><span class="t">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)}</span>
+        <span class="m"><b>${esc(typeText(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(typeText(p.endType))}</b> ${esc(cleanTime(p.endClock))}${p.durLabel ? ' · ' + esc(p.durLabel) + ' h' : ''}</span></div>
+`;
+    // The piece's heading rides in the table head: printed again on top of
+    // each page the piece runs onto, never left alone at a page's foot.
+    return `<section class="piece">
+      ${rows.length ? `<table><colgroup>${cols.map(c => `<col class="${c[0]}">`).join('')}</colgroup><thead><tr><th colspan="${cols.length}" class="phc">${head}</th></tr><tr>${cols.map(c => `<th>${c[1]}</th>`).join('')}</tr></thead>${body}</table>`
+        : head + '<div class="msg">No trips found for this piece.</div>'}
+    </section>`;
+  });
+
+  const fact = (k, v) => v ? `<div><b>${k}</b><span>${esc(v)}</span></div>` : '';
+  sheet.innerHTML = `
+    <div class="top">
+      <div><h1>Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</h1>
+        <div class="sub">${esc(S.dayLabel(dayType))}${run.versionLabel ? ' (' + esc(run.versionLabel) + ')' : ''} · ${esc(S.fmtDate(iso))} · ${esc(season.label || season.name || '')}${season.label || season.name ? ' pick' : ''} · Route ${esc(run.routes.join(' / '))}</div></div>
+      <div class="brand">Paddle App<br>printed ${esc(new Date().toLocaleDateString())}</div>
+    </div>
+    ${opts.facts ? `<div class="facts">
+      ${fact('Report', cleanTime(run.startText))}
+      ${fact(run.pieces[0] && isRelief(run.pieces[0].startType) ? 'Relief (start)' : 'Pull out', cleanTime(run.pieces[0] && run.pieces[0].startClock))}
+      ${fact(run.pieces.length && isRelief(run.pieces[run.pieces.length - 1].endType) ? 'Relieved (end)' : 'Pull in', cleanTime(run.pieces.length && run.pieces[run.pieces.length - 1].endClock))}
+      ${fact('Finish', run.finishText)}
+      ${fact('Work', run.workTime)}
+      ${fact('Pay', run.payText ? run.payText + ' h' : '')}
+      ${fact('Swing', swingText(run.swingDur))}
+      ${fact('Trips', String(tripCount))}
+    </div>` : ''}
+    ${pieceHtml.join('')}
+    <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div>`;
+}
+// ---- Compact layout (deen): the whole run on about half a landscape page --
+// Like SEPTA's paddle grid: one row per trip, the route's timepoints as
+// columns (terminals too), both directions under one header - a stop where
+// the two directions run on parallel streets is one column ("Chest/Walnut &
+// 60th"). → / ← for the direction, leader and follower as "9603 10:14a".
+
+// Longest common subsequence merge of two stop lists: [{a, b}] in line order.
+function mergeStops(A, B, eq) {
+  const n = A.length, m = B.length, L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    L[i][j] = eq(A[i], B[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (eq(A[i], B[j])) { out.push({ a: A[i], b: B[j] }); i++; j++; }
+    else if (L[i + 1][j] >= L[i][j + 1]) out.push({ a: A[i++], b: null });
+    else out.push({ a: null, b: B[j++] });
+  }
+  while (i < n) out.push({ a: A[i++], b: null });
+  while (j < m) out.push({ a: null, b: B[j++] });
+  return out;
+}
+// One key for a stop whichever way the bus faces: "69th TC N Term" and
+// "69th TC", "Malv & 63rd Loop" and "Malv & 63rd" are the same place.
+const keyStop = n => tinyStop(n).split(/\s+/).filter(w => !/^(N|S|E|W|Term|Loop|Berth)$/i.test(w)).join(' ');
+const parts = n => keyStop(n).split(/\s*&\s*/);
+// Same stop, or the same cross street on a parallel street (Chestnut & 60th / Walnut & 60th).
+const sameStop = (x, y) => keyStop(x) === keyStop(y) || (parts(x).length === 2 && parts(y).length === 2 && parts(x)[1] === parts(y)[1]);
+// A column heading as stacked lines (narrow columns, deen): the streets one
+// per line, the cross street they share last and bold - Chest / Walnut / **60th**.
+// Heading options for deen to pick from (?hdr=1/2/3, staging preview):
+// smaller headings with fuller names, bigger times. No hdr = today's paddle.
+const HDR = /^[123]$/.test(q.get('hdr') || '') ? q.get('hdr') : '';
+const FULLW = { terminal: 'Term', transportation: 'Trans', center: 'Ctr', north: 'N', south: 'S', east: 'E', west: 'W', avenue: 'Av' };
+const fullStop = n => shortStop(n).split(/\s*&\s*/).map(side => side.split(/\s+/).filter(w => !DROP.test(w)).map(w => FULLW[w.toLowerCase()] || w).join(' ')).filter(Boolean).join(' & ');
+const headName = n => HDR ? fullStop(n) : tinyStop(n);
+const headParts = n => HDR ? fullStop(n).split(/\s*&\s*/) : parts(n);
+function colLines(a, b) {
+  const ls = colLines0(a, b);
+  return HDR === '3' ? [ls.join(' ')] : ls;
+}
+function colLines0(a, b) {
+  let name = a || b;
+  if (a && b && keyStop(a) === keyStop(b)) name = headName(a).length <= headName(b).length ? a : b;
+  // Every word on its own line ("Spring / Garden"), the cross street bold.
+  const words = (x, bd) => String(x || '').split(/\s+/).filter(Boolean).map(t => ({ t, bd }));
+  let toks;
+  if (a && b && keyStop(a) !== keyStop(b)) { const pa = headParts(a), pb = headParts(b); toks = [...words(pa[0]), ...words(pb[0]), ...words(pa[1] || '', true)]; }
+  else {
+    const ps = headName(name).split(/\s*&\s*/);
+    toks = ps.length === 2 ? [...words(ps[0]), ...words(ps[1], true)] : words(headName(name));
+  }
+  return packLines(toks);
+}
+
+// At most 3 heading lines, and never a line of just one letter or symbol
+// ("S", "-", "&"): those ride on the word before them (deen).
+function packLines(toks) {
+  const g = [];
+  for (const k of toks) {
+    const lone = k.t.length <= 1 || !/[A-Za-z0-9]{2}/.test(k.t);
+    if (lone && g.length) g[g.length - 1].push(k); else g.push([k]);
+  }
+  if (g.length > 1 && g[0].length === 1 && (g[0][0].t.length <= 1 || !/[A-Za-z0-9]{2}/.test(g[0][0].t))) g.splice(0, 2, [...g[0], ...g[1]]);
+  const len = grp => grp.reduce((n, k) => n + k.t.length, 0) + grp.length - 1;
+  const n = g.length, L = Math.min(3, n);
+  // Split the groups into L lines, keeping the longest line as short as possible.
+  let best = null;
+  const cuts = n <= L ? [[...Array(n).keys()].slice(1)] : [];
+  if (n > L) for (let i = 1; i < n; i++) {
+    if (L === 2) cuts.push([i]);
+    else for (let j = i + 1; j < n; j++) cuts.push([i, j]);
+  }
+  for (const c of cuts) {
+    const idx = [0, ...c, n], lines = [];
+    for (let i = 0; i < idx.length - 1; i++) lines.push(g.slice(idx[i], idx[i + 1]).flat());
+    const w = Math.max(...lines.map(len));
+    if (!best || w < best.w) best = { w, lines };
+  }
+  return (best ? best.lines : [g.flat()]).map(l => l.map(k => k.bd ? '<b>' + esc(k.t) + '</b>' : esc(k.t)).join(' '));
+}
+
+// Compact headings call a route change by its paddle code, CG (deen).
+const cpType = c => String(c || '').toUpperCase() === 'CG' ? 'CG' : typeText(c);
+function renderCompact() {
+  const { run, iso, dayType, season, district, depotKey, tripCount, pieces } = model;
+  const sh = t => t ? String(t).replace(/ ([AP])M$/, (m, a) => a.toLowerCase()) : '';
+  const tm = min => sh(clk(min));
+  const blocks = [];
+  for (const { p, rows } of pieces) {
+    // One grid per route of the piece (a 21-42 piece can drive both).
+    const routes = [...new Set(rows.map(r => r.route))];
+    const grids = routes.map(route => {
+      const rs = rows.filter(r => r.route === route);
+      const dirA = rs[0] ? rs[0].dirId : 0;
+      // Each direction's stops in line order (merging short trips into the longest).
+      const lineOf = d => rs.filter(r => r.dirId === d && r.tps.length)
+        .map(r => r.tps.map(x => x.name))
+        .reduce((acc, l) => mergeStops(acc, l, (x, y) => keyStop(x) === keyStop(y)).map(e => e.a || e.b), []);
+      const A = lineOf(dirA), B = lineOf(rs.find(r => r.dirId !== dirA) ? rs.find(r => r.dirId !== dirA).dirId : null).reverse();
+      const cols = mergeStops(A, B, sameStop).map(e => ({ a: e.a, b: e.b, lines: colLines(e.a, e.b) }));
+      const head = `<tr><th></th>${cols.map(c => `<th><span class="v">${c.lines.join('<br>')}</span></th>`).join('')}<th></th>${opts.ldr ? '<th class="lf" colspan="2">Leader</th>' : ''}${opts.fol ? '<th class="lf" colspan="2">Follower</th>' : ''}</tr>`;
+      // A leader / follower block is written only when it changes from the
+      // row above; otherwise just its departure (deen).
+      let prevL = null, prevF = null;
+      const body = rs.map(r => {
+        const isA = r.dirId === dirA;
+        const at = new Map(r.tps.map(x => [keyStop(x.name), x.min]));
+        const cells = cols.map(c => {
+          const nm = isA ? c.a : c.b;
+          const v = nm != null ? at.get(keyStop(nm)) : undefined;
+          return `<td class="t">${v != null ? esc(tm(v)) : ''}</td>`;
+        }).join('');
+        // h:mm times get a figure space in front so they line up under hh:mm.
+        const lb = (x, prev) => x
+          ? `<td class="x b">${x.block !== prev ? esc(x.block) : ''}</td><td class="x t">${esc(sh(x.time))}</td>`
+          : '<td class="x b">—</td><td></td>';
+        // The arrow on the side of the terminal the trip leaves from.
+        const L = prevL, F = prevF;
+        prevL = r.ldr ? r.ldr.block : null; prevF = r.fol ? r.fol.block : null;
+        // The layover at the other end, where the trip arrives (deen).
+        const ly = opts.lay && r.lay != null ? `<span class="ly">${r.lay}m</span>` : '';
+        return `<tr><td class="ar">${isA ? '→' : ly}</td>${cells}<td class="ar">${isA ? ly : '←'}</td>${opts.ldr ? lb(r.ldr, L) : ''}${opts.fol ? lb(r.fol, F) : ''}</tr>`;
+      }).join('');
+      return `${routes.length > 1 ? `<div class="cg-rt">Route ${esc(route)}</div>` : ''}<table class="cg"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+    }).join('');
+    blocks.push(`<div class="cp-piece"><div class="cp-h">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${grids}</div>`);
+  }
+  const f = (k, v) => v ? `<span><b>${k}</b> ${esc(v)}</span>` : '';
+  // Title, then the day / times line under it, a rule across the page, and
+  // under the rule the frame round the pieces (deen).
+  sheet.innerHTML = `<div class="cp-title">Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</div>
+    <div class="cp-top"><span class="cp-day">${esc(S.dayLabel(dayType))}</span>
+      ${opts.facts ? `${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}` : ''}</div>
+    <div class="cp">${blocks.join('')}</div>
+    <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div>`;
+}
+
+main().catch(e => { console.error(e); sheet.innerHTML = '<div class="msg err">Could not load the paddle. Check your signal and try again.</div>'; });
+</script>
+</body>
+</html>
