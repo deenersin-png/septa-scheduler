@@ -181,7 +181,7 @@ h2.k{margin-bottom:10px}
 .prc-cur-sep{margin:0 6px;color:var(--dim)}
 .prc-cur-note{font-family:var(--mono);font-size:10.5px;color:var(--dim);margin:2px 0 0;line-height:1.3}
 .prc-cur-note[hidden]{display:none}
-.prc-cur b.stale{opacity:.75}
+.at-bus.stale{opacity:.75}
 </style>
 <style>
 /* My pick(s): Fill a whole pick */
@@ -899,6 +899,7 @@ function currentPiece(c) {
 // The bus on the current piece's block, found the way the Live page finds it:
 // the live feed first, then the block <-> bus pairing (a bus keeps its block
 // all day, even while it rests at a terminal and drops out of the feed).
+//
 // On a layover SEPTA's feed usually drops the bus ("not tracking"), and a
 // lost signal drops everything. The bus seen on this run is therefore kept
 // on the phone (per run day, run and block) and stays on screen, with a note
@@ -933,7 +934,7 @@ function busPhase(c) {
 function paintBus(vid, live) {
   const b = $('cur-bus'), n = $('cur-bus-note');
   if (!b || !vid) return;
-  b.textContent = vid;
+  b.innerHTML = BUS_TAG_ICO + ' '; b.append(vid); b.classList.remove('unknown');
   b.classList.toggle('stale', !live);
   if (n) { n.hidden = !!live; n.textContent = live ? '' : 'Live data not available · last bus number was ' + vid; }
 }
@@ -966,20 +967,18 @@ async function curBus(p) {
   if (kept && same()) paintBus(kept.vid, false);
 }
 
+// The line under the countdown: only the bus, as the trip sheet cards show it
+// ("Bus# pending" until it is known); no route / block (deen, Dec 19). A bus
+// seen earlier on this run shows straight away, marked as not live until the
+// feed confirms it.
+const BUS_TAG_ICO = '<img class="bus-ico" src="assets/icon-192.png" alt="" width="14" height="14">';
 function curLabel(p) {
   const lab = el('div', 'prc-cur');
-  const put = (k, v, id) => {
-    lab.append(el('span', 'prc-cur-k', k + ' '));
-    const b = el('b', null, v); if (id) b.id = id; lab.append(b);
-  };
-  put('Route', p ? p.routeLabel : '—');
-  lab.append(el('span', 'prc-cur-sep', '·'));
-  put('Block', p ? p.block : '—');
-  lab.append(el('span', 'prc-cur-sep', '·'));
-  put('Bus', '—', 'cur-bus');
+  const b = el('span', 'at-bus unknown'); b.id = 'cur-bus';
+  b.innerHTML = BUS_TAG_ICO + ' Bus# pending';
+  lab.append(b);
   return lab;
 }
-
 function curNote() {
   const n = el('div', 'prc-cur-note'); n.id = 'cur-bus-note'; n.hidden = true;
   return n;
