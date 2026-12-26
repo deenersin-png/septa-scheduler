@@ -430,8 +430,8 @@ export async function getRun(slug, dayType, runNo, iso) {
   if (!slug || !runNo) return null;
   const m = await loadPaddle(slug, dayType, iso);
   const run = normalizeRun(m.get(String(runNo)), dayType);
-  // Alternate trips are found by date (loadRouteTrips).
-  if (run && dayType === 'alternate' && iso) run.pieces.forEach(p => { p.iso = iso; });
+  // Trips are found by the date's own services (routeTrips), alternate days included.
+  if (run && iso) run.pieces.forEach(p => { p.iso = iso; });
   return run;
 }
 
@@ -652,8 +652,10 @@ export async function routeTripsOn(route, iso, dayType) {
     if (!j) { tripsMem.delete(key); throw new Error('trips not loaded: ' + route); }
     return tripsOnDate(j, dayType, iso, cal).map(t => ({
       tripId: String(t.trip_id), block: String(t.block_id || ''), route,
-      dir: t.direction, s: gtfsToMin(t.start), e: gtfsToMin(t.end)
-    })).filter(t => t.s != null && t.e != null);
+      dir: t.direction, headsign: t.headsign || '',
+      s: gtfsToMin(t.start), e: gtfsToMin(t.end),
+      first: t.first || '', last: t.last || ''
+    })).filter(t => t.s != null && t.e != null).sort((a, b) => a.s - b.s);
   })();
   tripsMem.set(key, p);
   p.catch(() => tripsMem.delete(key));
@@ -662,7 +664,15 @@ export async function routeTripsOn(route, iso, dayType) {
 
 /** Every trip on a set of routes (an interlined block spans two files). */
 export async function routeTrips(routes, dayType, iso) {
-  const all = (await Promise.all(routes.map(r => loadRouteTrips(r, dayType, iso)))).flat();
+  // On a date the calendar knows, only that date's services: a route file's
+  // weekday list also holds the holiday-week (alternate) timetable, so every
+  // block had a second, overlapping set of trips 3 minutes off, and an
+  // interlined label ("20-50") picked up another bus filed under the same
+  // block number on the other route (found checking paddles against SEPTA's
+  // PDFs, Dec 26).
+  const cal = iso && dayType !== 'alternate' ? await loadCalendarDays() : null;
+  const byDate = !!(cal && cal[iso] && cal[iso].day === dayType);
+  const all = (await Promise.all(routes.map(r => byDate ? routeTripsOn(r, iso, dayType) : loadRouteTrips(r, dayType, iso)))).flat();
   const seen = new Set();
   return all.filter(t => !seen.has(t.tripId) && seen.add(t.tripId)).sort((a, b) => a.s - b.s);
 }
@@ -702,7 +712,10 @@ export async function pieceTrips(piece, dayType) {
   const out = [], seen = new Set();
   for (const t of trips) {
     // -1440: a 24:05 trip on the GTFS clock is a night liner's 12:05 AM.
-    const d = [0, 1440, 2880, -1440].find(d => t.s + d >= piece.startMin - SLACK && t.s + d <= piece.endMin + SLACK);
+    // A trip is the piece's when it leaves before the piece ends: one leaving
+    // at (or after) a relief, route change or pull-in is the next piece's or
+    // the next operator's (checked against SEPTA's paddles, Dec 26).
+    const d = [0, 1440, 2880, -1440].find(d => t.s + d >= piece.startMin - SLACK && t.s + d < piece.endMin);
     if (d == null) continue;
     const key = (t.s + d) + '|' + t.route + '|' + t.dir;
     if (d === -1440 && seen.has(key)) continue;            // the same trip filed as 00:05 too
