@@ -150,6 +150,7 @@
     .septa-page{break-after:page}
     .septa-page img{border:0;max-height:7.6in;width:auto;max-width:100%;margin:0 auto}
     body.no-ours #sheet{display:none} body.no-ours .septa-page{break-after:auto}
+    body.hide-ours .septa-page{break-after:auto}
     body.no-septa #septa{display:none}
     thead{display:table-header-group}
   }
@@ -167,6 +168,13 @@
 <!-- SEPTA's own paddle first (the run's first page), then ours (deen, Dec 25). -->
 <div class="sheet septa-page" id="septa" hidden></div>
 <div class="sheet" id="sheet"><div class="msg">Loading the paddle…</div></div>
+<script>
+// deen, Dec 27: our own paddle is hidden until every run is checked against
+// SEPTA's; only SEPTA's page shows and prints. Set to false to bring it back.
+window.HIDE_OURS = true;
+if (window.HIDE_OURS) document.body.classList.add('hide-ours');
+</script>
+<style>body.hide-ours #sheet, body.hide-ours #pick2{display:none!important}</style>
 
 <script src="assets/pa-trip-num.js"></script>
 <script type="module">
@@ -389,7 +397,15 @@ async function showSepta(slug, dayType, runNo) {
   const box = $('septa');
   const link = await S.paddleLinkFor(slug, dayType, runNo).catch(() => '');
   const m = /^https:\/\/www4\.septa\.org\/picking\/pdf\/([\w\/-]+?)(?:\.pdf)?#page=(\d+)/.exec(link || '');
-  if (!m) return;
+  if (!m) {
+    if (window.HIDE_OURS) {
+      box.hidden = false;
+      box.innerHTML = link
+        ? '<div class="msg"><a target="_blank" rel="noopener" data-direct href="' + esc(link) + '">Open SEPTA’s paddle (PDF)</a></div>'
+        : '<div class="msg">SEPTA’s paddle for this run isn’t available here.</div>';
+    }
+    return;
+  }
   box.hidden = false;
   box.innerHTML = '<div class="msg">Loading SEPTA’s paddle…</div>';
   try {
@@ -427,6 +443,7 @@ async function showSepta(slug, dayType, runNo) {
   }
 }
 const syncPick = () => {
+  if (window.HIDE_OURS) $('pOurs').checked = false;
   document.body.classList.toggle('no-ours', !$('pOurs').checked);
   document.body.classList.toggle('no-septa', !$('pSepta').checked || $('septa').hidden);
   $('print').disabled = !$('pOurs').checked && !$('pSepta').checked;
