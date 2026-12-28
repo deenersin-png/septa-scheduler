@@ -179,6 +179,7 @@ h2.k{margin-bottom:10px}
 .prc-cur b{color:var(--bright);font-weight:700;font-size:13px}
 #cur-lead{display:flex;align-items:center;gap:6px}
 #cur-lead .prc-cur-none{font-family:var(--sans);font-size:12px;color:var(--dim)}
+@media (max-width:380px){#cur-lead{gap:4px}#cur-lead > span{padding-left:4px;padding-right:4px}#cur-lead .at-lead-tag{letter-spacing:0;font-size:10px}#cur-lead .bus-ico{display:none}}
 .prc-cur-k{font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 .prc-cur-sep{margin:0 6px;color:var(--dim)}
 .prc-cur-note{font-family:var(--mono);font-size:10.5px;color:var(--dim);margin:2px 0 0;line-height:1.3}
@@ -315,6 +316,7 @@ import * as C from './assets/pa-live-cards.js';
 import * as RC from './assets/pa-run-card.js';
 import { mountLF } from './assets/pa-lf-view.js';
 import * as MT from './assets/pa-my-trips.js';
+import { dayListHtml, detoursHtml, detourNoteHtml } from './assets/pa-day-list.js';
 import { mockFromUrl } from './assets/pa-lf-feed.js';
 import { loadProfile, loadProfileSafe, ensureUser } from './assets/pa-store.js';
 import * as N from './assets/pa-notify.js';
@@ -336,7 +338,7 @@ const ctx = {
   user: null, profile: null, overrides: {}, gtfs: {}, view: 'today',
   current: null,                 // { mode:'live'|'next'|'none', date, r, run, st, nowMin }
   trips: new Map(),              // date -> Map(block -> trips[])
-  tickTimer: null, leaderTimer: null, wakeLock: null,
+  tickTimer: null, busTimer: null, wakeLock: null,
   runCache: new Map(), weekCursor: null, districts: [], seasonLabel: '',
   authToken: 0, drawnVersion: -1, redrawTimer: null, runsGate: false
 };
@@ -735,7 +737,7 @@ async function refreshToday() {
   ctx.current = chosen;
   renderToday();
   startTicker();
-  if (chosen.mode === 'live') { ensureTrips(chosen); refreshLeader(); }
+  if (chosen.mode === 'live') { ensureTrips(chosen); refreshBus(); }
   refreshDetours();
 }
 
@@ -761,12 +763,12 @@ function recompute() {
   const changed = !c.st || st.phase !== c.st.phase || st.targetMin !== c.st.targetMin;
   c.st = st;
   if (st.phase === 'done') { refreshToday(); return; }
-  if (changed) { renderToday(); refreshLeader(); }
+  if (changed) { renderToday(); refreshBus(); }
 }
 
 function stopTimers() {
   clearInterval(ctx.tickTimer); ctx.tickTimer = null;
-  clearInterval(ctx.leaderTimer); ctx.leaderTimer = null;
+  clearInterval(ctx.busTimer); ctx.busTimer = null;
   clearInterval(ctx.detourTimer); ctx.detourTimer = null;
   clearTimeout(ctx.myTripsTimer); ctx.myTripsTimer = null;
   if (ctx.wakeLock) { try { ctx.wakeLock.release(); } catch (_) {} ctx.wakeLock = null; }
@@ -835,7 +837,7 @@ function markOffline() {
 }
 
 function recover(force) {
-  if (!navigator.onLine) { markOffline(); recompute(); tick(); refreshLeader(); return; }
+  if (!navigator.onLine) { markOffline(); recompute(); tick(); refreshBus(); return; }
   const since = offlineSince();
   try { localStorage.removeItem(LS_OFFLINE); } catch (_) {}
   $('net-banner').hidden = true;
@@ -908,7 +910,7 @@ function currentPiece(c) {
 // On a layover SEPTA's feed usually drops the bus ("not tracking"), and a
 // lost signal drops everything. The bus seen on this run is therefore kept
 // on the phone (per run day, run and block) and stays on screen, with a note
-// that it is the last bus seen, not live. "Bus# pending" only when no bus was
+// that it is the last bus seen, not live. "Bus #: n/a" only when no bus was
 // ever seen on this run (deen, Dec 20).
 const LS_RUN_BUS = 'pa_run_bus';
 function runBusKey(c, p) { return c && p ? [c.date, c.r && c.r.runNo, p.block].join('|') : ''; }
@@ -972,28 +974,28 @@ async function curBus(p) {
   if (kept && same()) paintBus(kept.vid, false);
 }
 
-// The line under the countdown: only the bus, as the trip sheet cards show it
-// ("Bus# pending" until it is known); no route / block (deen, Dec 19). A bus
-// seen earlier on this run shows straight away, marked as not live until the
-// feed confirms it.
 const BUS_TAG_ICO = '<img class="bus-ico" src="assets/icon-192.png" alt="" width="14" height="14">';
-// The line under the countdown shows the LEADER: its bus and block, as on the
-// trip sheet cards (deen, Dec 25). refreshLeader() fills it.
+// The line under the countdown shows the LEADER of the trip under way, or of
+// the next one between trips: LEADER, route/block, bus number (deen). Same
+// leaders as the list below, so the two never disagree.
 function curLabel(p) {
   const lab = el('div', 'prc-cur'); lab.id = 'cur-lead';
   lab.innerHTML = (ctx.curLeadKey === myTripsKey(ctx.current) && ctx.curLeadHtml) || leadTagsHtml(null);
   return lab;
 }
 function leadTagsHtml(l) {
-  const bus = l && l.vid ? '<span class="at-bus">' + BUS_TAG_ICO + ' ' + esc(l.vid) + '</span>' : '<span class="at-bus unknown">' + BUS_TAG_ICO + ' Bus# pending</span>';
-  const blk = l ? (window.PaTags ? PaTags.blockTag(l.route, l.blk) : '<span class="at-blk">' + esc(l.blk) + '</span>') : '';
-  return bus + blk + '<span class="at-lead-tag">LEADER</span>';
+  const bus = l && l.vid ? '<span class="at-bus">' + BUS_TAG_ICO + ' ' + esc(l.vid) + '</span>' : '<span class="at-bus unknown">' + BUS_TAG_ICO + ' Bus #: n/a</span>';
+  const blk = l ? (window.PaTags ? PaTags.blockTag(l.route, l.block) : '<span class="at-blk">' + esc(l.block) + '</span>') : '';
+  return '<span class="at-lead-tag">LEADER</span>' + blk + bus;
 }
-// unknown: the route isn't in SEPTA's public data (its trips come from the
-// paddle), so whether a bus is ahead can't be told - never "No bus ahead".
-function paintLead(l, none, unknown) {
-  ctx.curLeadKey = myTripsKey(ctx.current);
-  ctx.curLeadHtml = none ? '<span class="at-lead-tag">LEADER</span><span class="prc-cur-none">' + (unknown ? 'Leader not known on this route' : 'No bus ahead') + '</span>' : leadTagsHtml(l);
+function paintLead() {
+  const c = ctx.current;
+  if (!ctx.myLeads || !ctx.myCards || ctx.myTripsKey !== myTripsKey(c)) return;
+  const t = ctx.myCards.find(x => !x.done), l = t && ctx.myLeads.get(t.key);
+  ctx.curLeadKey = myTripsKey(c);
+  // unknown: SEPTA's public data can't tell - never "No bus ahead".
+  const none = !t ? 'No more trips' : !l ? 'No bus ahead' : l.unknown ? 'Not known' : '';
+  ctx.curLeadHtml = none ? '<span class="at-lead-tag">LEADER</span><span class="prc-cur-none">' + none + '</span>' : leadTagsHtml(l);
   const box = $('cur-lead');
   if (box) box.innerHTML = ctx.curLeadHtml;
 }
@@ -1058,11 +1060,11 @@ function renderToday() {
   // The trip in progress keeps its own line (departure, pull-out, arrival)
   // until it has finished; the countdown above already counts to the next one.
   if (c.mode === 'live' && c.st && c.st.phase === 'in_service' && c.st.trip) {
-    const t = c.st.trip, pc = c.st.piece, nx = c.st.next;
+    const t = c.st.trip, nx = c.st.next;
     const rows = [];
-    if (run && run.reportMin != null) rows.push(['Report', S.fmtClock(run.reportMin)]);
-    if (pc && pc.startMin != null) rows.push([pc.startType === 'O' ? 'Pull-out' : 'Relief', S.fmtClock(pc.startMin)]);
-    rows.push(['Departed', S.fmtClock(t.s) + (t.first ? ' · ' + t.first : '')]);
+    // Report and pull-out are over by now: not shown. "Departure", not
+    // "Departed": the bus may still be at the stop after its time (deen).
+    rows.push(['Departure', S.fmtClock(t.s) + (t.first ? ' · ' + t.first : '')]);
     rows.push(['Arrives', S.fmtClock(t.e) + (t.last ? ' · ' + t.last : '')]);
     if (nx) rows.push(['Next departure', S.fmtClock(nx.s) + (nx.first ? ' · ' + nx.first : '')]);
     const box = el('div', 'prc-cd-trip');
@@ -1120,10 +1122,9 @@ function renderToday() {
   }
   wakeLock(c.mode === 'live' && ['layover', 'in_service', 'first_departure'].includes(c.st.phase));
 
-  // My trip sheets: every trip of the run (and the short run) in order, the
-  // Trip Sheets scorecards - tap one for its stops, the bus and connections.
+  // The day's departures in order (assets/pa-day-list.js): time, stop and
+  // leader; tap one for its stops and the bus.
   if (run && !run.synthetic) {
-    // Straight under the scorecard, no heading: the direction tabs lead in.
     const ms = el('div', 'live-sect mt-box'); ms.id = 'my-trips-box';
     const same = ctx.myTripsKey === myTripsKey(c) && ctx.myCards;
     const mt = same && oldMy ? oldMy : el('div', 'at-list pa-sc'); mt.id = 'my-trips';
@@ -1133,15 +1134,16 @@ function renderToday() {
     refreshMyTrips();
   }
 
-  // Detours on this run's routes, as the Detours page shows them.
+  // Detours on this run's routes, in the same rows as the day's list.
   const routes = runRoutesFor(c);
   if (routes.length) {
     const key = routes.join(',');
     const ds = el('div', 'live-sect'); ds.id = 'detours-box';
-    const dh = el('div', 'live-h', 'Detours · Route ' + routes.join(' / ')); dh.id = 'detours-h';
-    const dc = el('div', 'dt'); dc.id = 'route-detours';
-    dc.innerHTML = (ctx.detoursKey === key && ctx.detoursHtml) || C.detoursLoadingHtml();
-    ds.append(dh, dc);
+    const dh = el('div', 'dl-gap', 'Detours · Route ' + routes.join(' / '));
+    const dc = el('div'); dc.id = 'route-detours';
+    dc.innerHTML = (ctx.detoursKey === key && ctx.detoursHtml) || detourNoteHtml('Loading detours…');
+    const dl = el('div', 'dl'); dl.append(dh, dc);
+    ds.append(dl);
     body.appendChild(ds);
   }
 
@@ -1199,7 +1201,7 @@ function openLF() { ctx.lfOpen = true; renderToday(); window.scrollTo(0, 0); }
 function closeLF() {
   ctx.lfOpen = false;
   if (ctx.lfView) { ctx.lfView.destroy(); ctx.lfView = ctx.lfEl = null; }
-  renderToday(); refreshLeader();
+  renderToday(); refreshBus();
 }
 
 // What the Leader / Follower view needs, from the run on now: the piece's
@@ -1229,33 +1231,7 @@ const lineHtml = text => '<div class="leader-line">' + esc(text) + '</div>';
 // ---- trip sheet cards (My trip sheets + leaders) --------------------------
 // assets/pa-my-trips.js builds the models, assets/pa-trip-stops.js draws them
 // and opens their stop lists (stops, the live bus, connecting buses).
-// My cards with the leader line under each trip that has a bus ahead, the
-// finished ones folded behind one bar.
-const myLeadKey = c => c.key.replace(/^my\|/, '');
-// Direction tabs under the scorecard: one per direction the run drives
-// (EB / WB, NB / SB), in the order it first drives them; a tab shows only
-// that direction's trip sheets. Opens on the tab picked last, else on the
-// direction of the next trip still to drive. One direction: no tabs.
-const DIR_TAB_KEY = 'pa-mytrips-dir';
-ctx.dirTab = (() => { try { return localStorage.getItem(DIR_TAB_KEY) || ''; } catch (_) { return ''; } })();
-function dirTabsHtml(all) {
-  const dirs = [];
-  all.forEach(c => { if (c.dirShort && c.dirShort !== '—' && !dirs.includes(c.dirShort)) dirs.push(c.dirShort); });
-  if (dirs.length < 2) return { html: '', dir: 'all' };
-  const next = all.find(c => !c.done && dirs.includes(c.dirShort));
-  const dir = dirs.includes(ctx.dirTab) ? ctx.dirTab : (next ? next.dirShort : dirs[0]);
-  const btn = d => '<button type="button" class="mt-dir' + (d === dir ? ' on' : '') + '" data-dir-tab="' + d + '" aria-pressed="' + (d === dir) + '">' +
-    d + '<span class="mt-dir-n">' + all.filter(c => c.dirShort === d).length + '</span></button>';
-  return { dir, html: '<div class="mt-dirs" data-k="dirtabs">' + dirs.map(btn).join('') + '</div>' };
-}
-function myCardsHtml() {
-  const open = ctx.rtOpen || new Set();
-  const all = ctx.myCards || [];
-  const tabs = dirTabsHtml(all);
-  const cards = all.filter(c => tabs.dir === 'all' || c.dirShort === tabs.dir)
-    .map(c => { const l = ctx.leaders && ctx.leaders.get(myLeadKey(c)); return { ...c, lead: l || null, rtOpen: open.has(c.key) }; });
-  return tabs.html + PaTripStops.cardsHtml(cards, ctx.showDone);
-}
+const myCardsHtml = () => dayListHtml(ctx.myCards || [], ctx.myLeads);
 function myTripsKey(c) { return c ? c.mode + '|' + c.date + '|' + ((c.r && c.r.runNo) || '') : ''; }
 ctx.stopItems = new Map();
 function renderStopCards() {
@@ -1270,6 +1246,7 @@ function renderStopCards() {
   const c = ctx.current;
   if (ctx.myCards && ctx.myTripsKey === myTripsKey(c))
     put($('my-trips'), ctx.myCards.length ? myCardsHtml() : lineHtml('No trips found for this run.'), ctx.myCards);
+  paintLead();
 }
 PaTripStops.onChange = renderStopCards;
 async function refreshMyTrips() {
@@ -1282,13 +1259,20 @@ async function refreshMyTrips() {
     link = (slug && await S.paddleLinkFor(slug, c.run.dayType, c.r.runNo)) || '';
   } catch (_) {}
   // Pull-ins: trips after them never run and get no trip number (Trip Sheets' rule).
-  let pullIns = null;
-  try { pullIns = S.pullInMap(await allBlockPaddles(c)); } catch (_) {}
+  let pullIns = null, pullOuts = null;
+  try { const table = await allBlockPaddles(c); pullIns = S.pullInMap(table); pullOuts = S.pullOutMap(table); } catch (_) {}
   let cards = [];
   try { cards = await MT.myTripCards({ run: c.run, runNo: c.r.runNo, date: c.date, mode: c.mode, nowMin: c.nowMin, runLink: link, pullIns }); } catch (_) {}
   if (token !== ctx.myTripsToken || ctx.current !== c) return;
+  if (ctx.myTripsKey !== myTripsKey(c)) ctx.myLeads = null;
   ctx.myCards = cards; ctx.myTripsKey = myTripsKey(c);
   renderStopCards();
+  const show = m => { if (token === ctx.myTripsToken) { ctx.myLeads = m; renderStopCards(); } };
+  MT.tripLeaders(cards, c.date, pullIns).then(async m => {
+    if (c.mode !== 'live') { show(m); return; }        // a coming day: its buses aren't known yet
+    if (!ctx.myLeads) show(m);
+    show(await MT.addLeaderBuses(m, cards, c.nowMin, pullIns, pullOuts));
+  }).catch(() => {});
   // On a run under way: the live positions again in 30 s.
   clearTimeout(ctx.myTripsTimer);
   if (c.mode === 'live') ctx.myTripsTimer = setTimeout(() => { if (document.visibilityState === 'visible') refreshMyTrips(); else ctx.myTripsTimer = setTimeout(refreshMyTrips, 30000); }, 30000);
@@ -1296,107 +1280,17 @@ async function refreshMyTrips() {
 // Tap a trip sheet card: open / close its stops.
 document.addEventListener('click', e => {
   if (!e.target.closest || !e.target.closest('#my-trips')) return;
-  // Finished trips bar: show / hide them.
-  if (e.target.closest('[data-done-toggle]')) { ctx.showDone = !ctx.showDone; renderStopCards(); return; }
-  // Direction tab: show only that direction's trips.
-  const dt = e.target.closest('[data-dir-tab]');
-  if (dt) { ctx.dirTab = dt.dataset.dirTab; try { localStorage.setItem(DIR_TAB_KEY, ctx.dirTab); } catch (_) {} renderStopCards(); return; }
-  // Route tag with "+2 ▾": show / hide the run's routes.
-  const rtb = e.target.closest('[data-rt-toggle]');
-  if (rtb) { const k = rtb.dataset.rtToggle, o = ctx.rtOpen || (ctx.rtOpen = new Set()); o.has(k) ? o.delete(k) : o.add(k); renderStopCards(); return; }
   PaTripStops.onTap(e, key => ctx.stopItems.get(key));
 });
 
-// A run can have several leaders in a day: a different bus can be ahead of
-// you on each trip, and on each piece of a swing. Every leader still ahead
-// of you is shown, the next one on top. One drops off once all the trips it
-// leads you on are over (scheduled), unless its bus is still out on that very
-// trip, running late; and once it has pulled in or gone out of service.
-async function refreshLeader() {
+// My own bus on the current piece's block, again every 30 s.
+function refreshBus() {
   const c = ctx.current;
-  if (c && c.run && c.mode === 'live') { const cp = currentPiece(c); if (cp) curBus(cp); }
-  if (!$('my-trips') || !c || c.mode !== 'live' || !c.st || !c.run) return;
-  const token = ctx.leaderToken = (ctx.leaderToken || 0) + 1;
-  // No leader to show (offline, none ahead, still loading): no leader lines.
-  const show = () => {
-    if (token !== ctx.leaderToken || !ctx.leaders || !ctx.leaders.size) return;
-    ctx.leaders = new Map(); renderStopCards();
-  };
-  // No signal: say so instead of leaving positions that are minutes old.
-  if (!navigator.onLine) { show(lineHtml('Leader location unavailable — offline.')); return; }
-  const byBlock = tripsFor(c.date);
-  const pieces = c.run.pieces.filter(p => p.endMin == null || p.endMin >= c.nowMin);
-  if (!pieces.length) { show(lineHtml('No more pieces today.')); return; }
-  if (!pieces.some(p => byBlock.has(p.block))) { if (!ctx.leaderHtml) show(lineHtml('Loading your block’s trips…')); return; }
-  try {
-    // Every district's pull-in times ride along, so a block that has already
-    // pulled in (its later GTFS trips are phantom) is never chosen as leader.
-    const table = await allBlockPaddles(c).catch(() => null);
-    const pullIns = S.pullInMap(table), pullOuts = S.pullOutMap(table);
-    const found = new Map();      // block -> { piece, all, nowMin, active, late:Set(tripId) }
-    const unknown = new Set();    // pieces on a route SEPTA's public data lacks
-    for (const p of pieces) {
-      const mine = (byBlock.get(p.block) || []).filter(t => p.startMin == null || (t.s >= p.startMin - 5 && t.s <= p.endMin + 5));
-      if (!mine.length) continue;
-      const { all, nowMin } = await S.leaderTrips(p, c.run.dayType, c.nowMin);
-      if (!all.length) { unknown.add(p); continue; }
-      for (const t of mine) {
-        // My trip back on the GTFS clock, where the candidates are.
-        const ldr = C.leaderForTrip(all, p.block, { ...t, s: t.s - (t.dayShift || 0) }, pullIns);
-        if (!ldr) continue;
-        let f = found.get(ldr.block);
-        if (!f) { f = { block: ldr.block, piece: p, all, nowMin, active: false, late: new Set(), pairs: [] }; found.set(ldr.block, f); }
-        f.pairs.push({ t, ldr });                        // it leads this trip of mine
-        if (t.e >= c.nowMin) f.active = true;          // a trip it leads me on is not over yet
-        else f.late.add(String(ldr.tripId));           // over by schedule: kept only if still on it
-      }
-    }
-    const unk = unknown.has(pieces[0]);
-    if (!found.size) { paintLead(null, true, unk); show(lineHtml(unknown.size ? 'The leader isn’t known on ' + [...unknown].map(p => p.routeLabel).filter((x, i, a) => a.indexOf(x) === i).join(', ') + ': SEPTA’s public schedule doesn’t carry it.' : 'No bus is scheduled ahead of you for the rest of the run.')); return; }
-
-    const busesFor = new Map(), namesFor = new Map();
-    const routesKey = p => p.routes.join(',');
-    const leaders = [];
-    for (const f of found.values()) {
-      const k = routesKey(f.piece);
-      if (!busesFor.has(k)) busesFor.set(k, L.fetchRoutes(f.piece.routes));
-      const buses = await busesFor.get(k);
-      const liveBus = buses.find(b => String(b.BlockID || '') === f.block);
-      const runningLate = !!liveBus && liveBus.trip != null && f.late.has(String(liveBus.trip));
-      if (!f.active && !runningLate) continue;
-      const routes = [...new Set(f.all.filter(t => t.block === f.block).map(t => t.route))];
-      for (const rt of routes) if (!namesFor.has(rt)) namesFor.set(rt, S.routeDirectionNames(rt).catch(() => ({})));
-      const names = Object.fromEntries(await Promise.all(routes.map(async rt => [rt, await namesFor.get(rt)])));
-      await L.learnPairs(f.piece.routes, buses, f.block); // keep its bus number between trips
-      const model = C.buildBusModel({ block: f.block, allTrips: f.all, buses, nowMin: f.nowMin, dirNamesByRoute: names, pullIns, pullOuts, knownBus: L.knownBus });
-      if (model._doneForDay) continue;                  // pulled in, or out of service
-      f.buses = buses; f.names = names; f.liveBus = liveBus || null;
-      leaders.push({ f, model });
-    }
-    if (!leaders.length) { paintLead(null, true, unk); show(lineHtml('No bus is scheduled ahead of you for the rest of the run.')); return; }
-    // The leader line under each of my trips still to come (or that its bus
-    // is still out on, running late).
-    const map = new Map();
-    let curLead = null, curT = null;
-    for (const { f, model } of leaders) {
-      for (const { t, ldr } of f.pairs) {
-        const stillOn = f.liveBus && f.liveBus.trip != null && String(f.liveBus.trip) === String(ldr.tripId);
-        if (t.e < c.nowMin && !stillOn) continue;
-        // Its place among its block's trips that way ("2/4 WB"), as on Trip Sheets.
-        const { pos } = await MT.tripNumbers(ldr.route, MT.tripIso(c.date, t), c.run.dayType, pullIns, !t.dayShift, ldr.block, ldr.s);
-        const line = MT.leaderLine({ trip: ldr, all: f.all, vid: String(model.VehicleID || ''), names: f.names, pos });
-        map.set(t.block + '|' + t.route + '|' + t.dir + '|' + t.s, line);
-        // Under the countdown: the leader on my trip under way, else the next one.
-        if (!curT || t.s < curT.s) { curT = t; curLead = line; }
-      }
-    }
-    if (token !== ctx.leaderToken || !$('my-trips')) return;
-    if (curLead) paintLead(curLead); else paintLead(null, true, unk);
-    ctx.leaders = map;
-    renderStopCards();
-  } catch (_) { if (!navigator.onLine) show(); }   // a failed lookup keeps the lines from before
-  clearInterval(ctx.leaderTimer);
-  ctx.leaderTimer = setInterval(() => { if (document.visibilityState === 'visible') refreshLeader(); }, 30000);
+  if (!c || !c.run || c.mode !== 'live') return;
+  const p = currentPiece(c);
+  if (p) curBus(p);
+  clearInterval(ctx.busTimer);
+  ctx.busTimer = setInterval(() => { if (document.visibilityState === 'visible') refreshBus(); }, 30000);
 }
 
 // PO / PI and run chips for a block: this depot's paddle first, and every
@@ -1443,22 +1337,21 @@ async function refreshDetours() {
   const c = ctx.current, routes = runRoutesFor(c);
   if (!$('route-detours') || !routes.length) return;
   // Offline: keep the last list shown (detours change slowly); coming back online refreshes it.
-  if (!navigator.onLine) { if (!ctx.detoursHtml) $('route-detours').innerHTML = C.detoursErrorHtml('Detours unavailable — offline'); return; }
+  if (!navigator.onLine) { if (!ctx.detoursHtml) $('route-detours').innerHTML = detourNoteHtml('Detours unavailable — offline', true); return; }
   const key = routes.join(',');
   const token = ctx.detourToken = (ctx.detourToken || 0) + 1;
   try {
     const { cards, failed } = await L.fetchDetours(routes);
     if (token !== ctx.detourToken || !$('route-detours')) return;
     let html;
-    if (cards.length) html = C.detourCardsHtml(cards);
-    else if (failed.length === routes.length) html = C.detoursErrorHtml('Could not load detours for Route ' + routes.join(' / '));
-    else html = C.detoursEmptyHtml(routes.join(' / '));
-    if (cards.length && failed.length) html += lineHtml('Detours for Route ' + failed.join(' / ') + ' could not be loaded.');
+    if (cards.length) html = detoursHtml(cards);
+    else if (failed.length === routes.length) html = detourNoteHtml('Could not load detours for Route ' + routes.join(' / '), true);
+    else html = detourNoteHtml('No detours right now');
+    if (cards.length && failed.length) html += detourNoteHtml('Detours for Route ' + failed.join(' / ') + ' could not be loaded.', true);
     ctx.detoursKey = key; ctx.detoursHtml = html;
     $('route-detours').innerHTML = html;
-    if ($('detours-h')) $('detours-h').textContent = 'Detours · Route ' + routes.join(' / ') + ' · ' + cards.length + (cards.length === 1 ? ' detour' : ' detours');
   } catch (_) {
-    if (token === ctx.detourToken && $('route-detours')) $('route-detours').innerHTML = C.detoursErrorHtml('Could not load detours');
+    if (token === ctx.detourToken && $('route-detours')) $('route-detours').innerHTML = detourNoteHtml('Could not load detours', true);
   }
   clearInterval(ctx.detourTimer);
   ctx.detourTimer = setInterval(() => { if (document.visibilityState === 'visible') refreshDetours(); }, 120000);

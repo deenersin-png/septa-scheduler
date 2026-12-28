@@ -331,6 +331,11 @@
     const wrap = w => '<div class="st-wrap ' + PANELS[w].wrap + '"><div class="st-in">' + (PANELS[w].set().has(key) && item ? swHtml(w) + PANELS[w].html(item) : '') + '</div></div>';
     return line + wrap('stops') + wrap('cx');
   }
+  // My Run's day list: the Stops panel alone, no Connections (deen); the row
+  // itself is the opener.
+  function stopsHtml(key, item) {
+    return '<div class="st-wrap stw"><div class="st-in">' + (api.open.has(key) && item ? listHtml(item) : '') + '</div></div>';
+  }
 
   // ---- card (My Run) -------------------------------------------------------
   // The Trip Sheets scorecard: head (trip number / label, run button, times,
@@ -423,7 +428,7 @@
   // open panel. Returns true when it handled the tap.
   //   itemFor(key) -> the card's item (see tripView)
   function onTap(e, itemFor) {
-    const card = e.target.closest && e.target.closest('.prc[data-stops]');
+    const card = e.target.closest && e.target.closest('[data-stops]');
     if (!card) return false;
     const b = e.target.closest('[data-exp]');
     if (!b || !card.contains(b)) return false;   // only the location line and the switch
@@ -458,7 +463,7 @@
     }
     P.set().add(key);
     const it = itemFor(key);
-    if (it) inner.innerHTML = swHtml(which) + P.html(it);
+    if (it) inner.innerHTML = (card.querySelector('.cxw') ? swHtml(which) : '') + P.html(it);
     if (btn) btn.setAttribute('aria-expanded', 'true');
     locAria();
     revealKey = key + P.y;
@@ -503,7 +508,7 @@
   function keepScroll(el) {
     return () => {
       if (!api.open.size && !api.openCx.size) return;
-      el.querySelectorAll('.prc[data-stops]').forEach(c => {
+      el.querySelectorAll('[data-stops]').forEach(c => {
         for (const w of Object.keys(PANELS)) {
           const P = PANELS[w];
           if (!c.classList.contains(P.cls)) continue;
@@ -555,6 +560,6 @@
     kids(el, t.content);
   }
 
-  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cxListHtml, expandHtml, openCls, cardHtml, cardsHtml, stateRoutes, onTap, toggle, keepScroll, patch, fmtClock, cleanId });
+  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cxListHtml, expandHtml, stopsHtml, openCls, cardHtml, cardsHtml, stateRoutes, onTap, toggle, keepScroll, patch, fmtClock, cleanId });
   window.PaTripStops = api;
 })();
