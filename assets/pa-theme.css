@@ -130,7 +130,6 @@ header, .header { top: 60px !important; }
 .at-list .at-dir { background: rgba(21,101,192,0.10); color: #1565c0; }
 .at-list .at-dir.cur { background: rgba(18,117,58,0.12); color: #12753a; box-shadow: inset 0 0 0 1px rgba(18,117,58,0.45); }
 .at-list .at-runf.on { border-color: #0b4ea2; color: #0b4ea2; background: rgba(11,78,162,0.08); }
-.at-list .mt-dir.on { border-color: #0b4ea2; color: #0b4ea2; background: rgba(11,78,162,0.08); }
 .at-list .at-empty { color: #3a4660; }
 
 /* Run scorecards (My run + All Trips): square corners like the rest of the app. */
@@ -158,17 +157,6 @@ header, .header { top: 60px !important; }
   background: rgba(255,255,255,0.18) !important;
   border-color: rgba(255,255,255,0.7) !important;
 }
-
-/* My Run: detour cards (.dt in pa-live-cards.css) carried the Detours page's dark palette on the wrapper. */
-.dt {
-  --ink: #ffffff; --ink2: #ffffff; --ink3: #e6ecf6;
-  --line: rgba(10,30,70,0.14); --line2: rgba(10,30,70,0.26); --line3: rgba(10,30,70,0.42);
-  --dim: #56627a; --mid: #3a4660; --text: #17213a; --bright: #08122b;
-  --amber: #0b4ea2; --amber-dim: rgba(11,78,162,0.10);
-  --green: #12753a; --green-dim: rgba(18,117,58,0.10);
-  --red: #c8102e; --red-dim: rgba(200,16,46,0.10);
-}
-.dt .detour-card { background: #ffffff; }
 
 /* Live page: depot and route pickers look like the Paddles pickers; the
    bus/block search gets its own full-width row so nothing is cut off. */

@@ -65,6 +65,18 @@ export async function tripNumbers(route, iso, dayType, pullIns, ownDay, block, g
 // 1 -> "1st", 2 -> "2nd", 11 -> "11th".
 const ordinal = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th');
 
+// TransitView for some routes, once per refresh (the cards and the leaders'
+// buses ask for the same ones).
+const busMem = new Map();
+function liveBuses(routes) {
+  const k = [...new Set(routes)].sort().join(','), hit = busMem.get(k);
+  if (hit && Date.now() - hit.at < 15000) return hit.p;
+  const p = L.fetchRoutes(routes);
+  p.catch(() => busMem.delete(k));
+  busMem.set(k, { at: Date.now(), p });
+  return p;
+}
+
 // The run's trips as card models.
 //   { run, runNo, date, mode ('live' | 'next'), nowMin, runLink }
 export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = '', pullIns = null }) {
@@ -89,7 +101,7 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
   }
   const live = mode === 'live';
   let buses = [];
-  if (live) { try { buses = await L.fetchRoutes([...new Set(pieces.flatMap(x => x.p.routes || []))]); } catch (_) {} }
+  if (live) { try { buses = await liveBuses(pieces.flatMap(x => x.p.routes || [])); } catch (_) {} }
   const names = Object.fromEntries(await Promise.all([...new Set(trips.map(t => t.route))].map(async r => [r, await dirNames(r)])));
   const nums = await Promise.all(trips.map(t => tripNumbers(t.route, tripDate(date, t), t.dayType, pullIns, !t.dayShift, t.block, t.s - (t.dayShift || 0))));
 
@@ -128,7 +140,7 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
       else if (inService) stateCls = b ? 'green-' + step : 'gray';
     }
     return {
-      key, stateCls, runNo: t.runNo, runLink: t.runNo === runNo ? runLink : '',
+      key, piece: t.piece, dayType: t.dayType, dir: t.dir, dayShift: t.dayShift || 0, stateCls, runNo: t.runNo, runLink: t.runNo === runNo ? runLink : '',
       num: nums[i].num, pos: nums[i].pos, runOrd: runOrd[i], runRoutes: runRoutes.get(t.runNo) || [],
       day: DAY[t.dayType] || 'Weekday', s: t.s, e: t.e, route: t.route, routes: [t.route],
       first: t.first, last: t.last, inService, done, live: onThis && !done ? b : null,
@@ -138,14 +150,48 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
   });
 }
 
-// The leader lines under one of my trips: the leader's trip ahead of it
-// ("2 EB · bus · block LEADER") and its From / To.
-//   { trip: the leader's trip (GTFS clock), all: the route's trips, vid, names }
-export function leaderLine({ trip, all, vid = '', names = {}, pos = null }) {
-  const starts = new Set(all.filter(x => x.block === trip.block && x.route === trip.route && x.dir === trip.dir && x.s >= trip.s).map(x => x.s));
-  const dir = (names[trip.route] || {})[trip.dir] || '';
-  return {
-    blk: trip.block, route: trip.route, left: starts.size || 1, pos, dirShort: C.dirShort(dir), vid,
-    s: trip.s, e: trip.e, first: trip.first || '', last: trip.last || '',
-  };
+// The scheduled leader of every trip in the list: card key ->
+//   { block, route, s, from } its departure ahead of mine (from: only when it
+//   starts at another stop), null = no bus ahead, { unknown: true } = SEPTA's
+//   public schedule doesn't carry the route.
+export async function tripLeaders(cards, date, pullIns) {
+  const out = new Map();
+  await Promise.all(cards.map(async c => {
+    let all = [];
+    try { all = await S.routeTrips(S.gtfsRoutesOfLabel(c.piece.routeLabel), c.dayType, c.piece.iso || date); } catch (_) {}
+    if (!all.length) { out.set(c.key, { unknown: true }); return; }
+    const l = C.leaderForTrip(all, c.blk, { route: c.route, dir: c.dir, first: c.first, s: c.s - c.dayShift }, pullIns);
+    // In the first hours the bus ahead can be on the service day before, which
+    // isn't in this list: not known, never "no bus ahead".
+    out.set(c.key, l ? { block: l.block, route: l.route, s: l.s + c.dayShift, from: l.first && c.first && l.first !== c.first ? l.first : '' }
+      : c.dayShift || c.s < S.SERVICE_DAY_START_HR * 60 ? { unknown: true } : null);
+  }));
+  return out;
+}
+
+// Today's bus on each leader's block (sets `vid`), by the same rules as the
+// line under the countdown: never yesterday's bus, '' while it isn't known.
+const seenVid = new Map();
+export async function addLeaderBuses(leaders, cards, nowMin, pullIns, pullOuts) {
+  const vids = new Map();
+  for (const c of cards) {
+    const l = leaders.get(c.key);
+    if (!l || !l.block) continue;
+    if (!vids.has(l.block)) {
+      let vid = '';
+      try {
+        const routes = c.piece.routes, buses = await liveBuses(routes);
+        await L.learnPairs(routes, buses, l.block);
+        const all = await S.routeTrips(S.gtfsRoutesOfLabel(c.piece.routeLabel), c.dayType, c.piece.iso);
+        const m = C.buildBusModel({ block: l.block, allTrips: all, buses, nowMin: nowMin - c.dayShift, pullIns, pullOuts, knownBus: L.knownBus });
+        vid = String(m.VehicleID || m.label || '');
+      } catch (_) {}
+      // Pulled in since: the bus it had today.
+      const mk = c.piece.iso + '|' + l.block;
+      if (vid) seenVid.set(mk, vid); else vid = seenVid.get(mk) || '';
+      vids.set(l.block, vid);
+    }
+    l.vid = vids.get(l.block);
+  }
+  return leaders;
 }
