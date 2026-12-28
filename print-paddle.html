@@ -84,18 +84,32 @@
   /* Compact layout: about half a landscape page. */
   /* One big frame round the whole paddle, hugging its width (folds into a
      shirt pocket); each piece in its own frame inside it (deen). */
-  .cp{font-size:10px;border:2px solid var(--ink);border-radius:6px;padding:6px 8px;width:fit-content;max-width:100%}
+  /* No frames (deen, Dec 28): a wide paddle's leader / follower ran over them.
+     The pieces are split by a rule; fitPaddle() shrinks a paddle too wide
+     for the page. */
+  .cp{font-size:10px;width:fit-content}
   /* width 0 / min-width 100%: the title line wraps to the pieces' width instead of widening the frame. */
   .cp-title{font-size:16px;font-weight:800}
-  .cp-top{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;border-bottom:2px solid var(--ink);padding:1px 0 4px;margin-bottom:8px;font-size:10.5px}
+  .cp-top{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;padding:1px 0 4px;margin-bottom:8px;font-size:10.5px}
+  /* Passenger QR codes, one per block, top right beside the title lines and
+     reaching down to the stop headings (deen, Dec 28). The block number runs
+     top to bottom beside its code. White box: the piece lines stop at it. */
+  .cp-wrap{position:relative}
+  .cp-qr{position:absolute;top:0;right:0;display:flex;gap:8px;background:#fff;padding-left:8px;z-index:1}
+  .cp-qr .q{display:flex;align-items:stretch;gap:1px}
+  .cp-qr svg{width:.7in;height:.7in;display:block}
+  .cp-qr .qb{writing-mode:vertical-rl;font-size:9px;font-weight:700;letter-spacing:.04em;text-align:center}
+  .cp-qr .qt{writing-mode:vertical-rl;font-size:7px;color:#333;text-align:center}
+  .cp .cp-piece:first-child{border-top:0}
+  .cp-wrap > .cp-title, .cp-wrap > .cp-top, .cp > .cp-piece:first-child > .cp-h{margin-right:var(--qrw,0)}
   .cp-top .cp-day{font-weight:700}
   .cp-top b{font-size:8.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
-  .cp-piece{margin-bottom:6px;break-inside:avoid;border:1.5px solid var(--ink);border-radius:5px;padding:4px 6px}
-  .cp-h{border:1.5px solid var(--ink);border-radius:4px;padding:2px 6px;font-size:10.5px;font-weight:600;display:inline-block;margin-bottom:2px}
+  .cp-piece{margin-bottom:6px;break-inside:avoid;border-top:1.5px solid var(--ink);padding:4px 0 0}
+  .cp-h{padding:0 0 2px;font-size:10.5px;font-weight:600;display:block;margin-bottom:2px}
   .cg-rt{font-size:9.5px;font-weight:800;margin:3px 0 1px}
   /* ?layout=tight: one grid per block, the frame full width, less padding. */
-  .tight .cp{width:auto;padding:3px 4px;border-radius:4px}
-  .tight .cp-piece{margin-bottom:3px;padding:2px 4px;border-radius:4px}
+  .tight .cp{width:auto}
+  .tight .cp-piece{margin-bottom:3px;padding:2px 0 0}
   .tight .cp-h{display:block;border:0;border-bottom:1px solid var(--ink);border-radius:0;padding:0 0 2px;margin-bottom:1px}
   .tight .cp-h .seq{font-weight:500}
   .tight table.cg{width:100%}
@@ -183,6 +197,7 @@
 <style>body.hide-ours #sheet, body.hide-ours #pick2{display:none!important}</style>
 
 <script src="assets/pa-trip-num.js"></script>
+<script src="assets/pa-qr.js"></script>
 <script type="module">
 import * as S from './assets/pa-schedule.js';
 import * as MT from './assets/pa-my-trips.js';
@@ -200,6 +215,39 @@ function fitSheet() {
   sheet.style.zoom = w < full + 10 ? String(w / full) : '';
 }
 addEventListener('resize', fitSheet);
+// deen: a piece is a block - a run on one block is a one-piece run, on two
+// blocks a two-piece run. Route changes (CG) on the same bus stay in the
+// same piece. (A trip is a round trip EB + WB; one way is a half trip.)
+function pieceNo(p) {
+  let n = 0, prev = null;
+  for (const x of model.run.pieces) { if (String(x.block) !== prev) { n++; prev = String(x.block); } if (x === p) return n; }
+  return n;
+}
+function pieceLabel(p) {
+  const total = pieceNo(model.run.pieces[model.run.pieces.length - 1]);
+  return total > 1 ? 'Piece ' + pieceNo(p) + ' · ' : '';
+}
+// Passenger QR codes, one per block of the run: each opens the passenger
+// page (ride.html) for that block on the site the paddle was printed from.
+function qrBox() {
+  if (!window.PaQR || !model) return '';
+  const blocks = [...new Set(model.run.pieces.map(p => String(p.block)).filter(Boolean))];
+  sheet.style.setProperty('--qrw', (blocks.length * 0.98 + 0.1).toFixed(2) + 'in');
+  return '<div class="cp-qr">' + blocks.map(b => '<div class="q"><span class="qt">Live buses</span>' +
+    PaQR.svg(new URL('ride.html?b=' + encodeURIComponent(b), location.href).href, { quiet: 1, label: 'QR code for block ' + b }) +
+    '<span class="qb">Block ' + esc(b) + '</span></div>').join('') + '</div>';
+}
+// A paddle wider than the page (many stop columns plus leader / follower)
+// gets smaller type until it fits the page's width (deen, Dec 28).
+function fitPaddle() {
+  const cp = sheet.querySelector('.cp');
+  if (!cp) return;
+  const z = sheet.style.zoom; sheet.style.zoom = ''; cp.style.zoom = '';
+  const page = 9.9 * 96;                        // landscape letter less margins, a little to spare
+  const need = Math.max(cp.scrollWidth, ...[...cp.querySelectorAll('table')].map(t => t.scrollWidth));
+  if (need > page + 6) cp.style.zoom = String(Math.floor(page / need * 1000) / 1000);
+  sheet.style.zoom = z;
+}
 addEventListener('beforeprint', () => { sheet.style.zoom = ''; });
 addEventListener('afterprint', fitSheet);
 fitSheet();
@@ -550,7 +598,7 @@ function render() {
         ${opts.fol ? `<td>${who(r.fol)}</td>` : ''}
       </tr>${tp ? `<tr><td class="tp" colspan="${cols.length - 1}">${tp}</td></tr>` : ''}</tbody>`;
     }).join('');
-    const head = `<div class="ph"><span class="t">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)}</span>
+    const head = `<div class="ph"><span class="t">${pieceLabel(p)}Route ${esc(p.routeLabel)} · Block ${esc(p.block)}</span>
         <span class="m"><b>${esc(typeText(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(typeText(p.endType))}</b> ${esc(cleanTime(p.endClock))}${p.durLabel ? ' · ' + esc(p.durLabel) + ' h' : ''}</span></div>
 `;
     // The piece's heading rides in the table head: printed again on top of
@@ -579,7 +627,8 @@ function render() {
       ${fact('Trips', String(tripCount))}
     </div>` : ''}
     ${pieceHtml.join('')}
-    <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div>`;
+    <div class="foot">This is an alternate paddle, automatically generated, and might not match the official SEPTA paddle. Please verify. Your SEPTA paddle and dispatcher come first.</div>`;
+  fitPaddle();
 }
 // ---- Compact layout (deen): the whole run on about half a landscape page --
 // Like SEPTA's paddle grid: one row per trip, the route's timepoints as
@@ -703,7 +752,7 @@ function renderCompact() {
   const blocks = [];
   for (const { p, rows, septa } of pieces) {
     if (septa) {
-      blocks.push(`<div class="cp-piece"><div class="cp-h">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${sepGrids(rows)}</div>`);
+      blocks.push(`<div class="cp-piece"><div class="cp-h">${pieceLabel(p)}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${sepGrids(rows)}</div>`);
       continue;
     }
     // One grid per route of the piece (a 21-42 piece can drive both).
@@ -742,16 +791,17 @@ function renderCompact() {
       }).join('');
       return `${routes.length > 1 ? `<div class="cg-rt">Route ${esc(route)}</div>` : ''}<table class="cg"><thead>${head}</thead><tbody>${body}</tbody></table>`;
     }).join('');
-    blocks.push(`<div class="cp-piece"><div class="cp-h">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${grids}</div>`);
+    blocks.push(`<div class="cp-piece"><div class="cp-h">${pieceLabel(p)}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${grids}</div>`);
   }
   const f = (k, v) => v ? `<span><b>${k}</b> ${esc(v)}</span>` : '';
   // Title, then the day / times line under it, a rule across the page, and
   // under the rule the frame round the pieces (deen).
-  sheet.innerHTML = `<div class="cp-title">Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</div>
+  sheet.innerHTML = `<div class="cp-wrap">${qrBox()}<div class="cp-title">Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</div>
     <div class="cp-top"><span class="cp-day">${esc(S.dayLabel(dayType))}</span>
       ${opts.facts ? `${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}` : ''}</div>
     <div class="cp">${blocks.join('')}</div>
-    <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div>`;
+    <div class="foot">This is an alternate paddle, automatically generated, and might not match the official SEPTA paddle. Please verify. Your SEPTA paddle and dispatcher come first.</div></div>`;
+  fitPaddle();
 }
 
 // ?layout=tight (second option, deen Dec 26): the pieces a block runs one
@@ -780,7 +830,7 @@ function renderTight() {
           ? ` → ${esc(cpType(p.endType))} ${esc(shh(cleanTime(p.endClock)))}` : '';
         return `<b>${esc(p.routeLabel)}</b> ${esc(cpType(p.startType))} ${esc(shh(cleanTime(p.startClock)))}${end}`;
       }).join(' · ');
-      const label = run.pieces.length > 1 ? (ps.length > 1 ? `Pieces ${ps[0].index}–${last.index}` : `Piece ${ps[0].index}`) + ' · ' : '';
+      const label = pieceLabel(ps[0]);
       const multi = new Set(rows.map(r => r.route)).size > 1;
       return `<div class="cp-piece"><div class="cp-h">${label}Block ${esc(ps[0].block)} · <span class="seq">${seq} → ${esc(cpType(last.endType))} ${esc(shh(cleanTime(last.endClock)))}</span></div>` +
         (rows.length ? sepGrids(rows, { rn: multi }) : '') + '</div>';
@@ -852,16 +902,17 @@ function renderTight() {
       return `<b>${esc(p.routeLabel)}</b> ${esc(cpType(p.startType))} ${esc(sh(cleanTime(p.startClock)))}${end}`;
     }).join(' · ');
     const last = ps[ps.length - 1];
-    const label = run.pieces.length > 1 ? (ps.length > 1 ? `Pieces ${ps[0].index}–${last.index}` : `Piece ${ps[0].index}`) + ' · ' : '';
+    const label = pieceLabel(ps[0]);
     return `<div class="cp-piece"><div class="cp-h">${label}Block ${esc(ps[0].block)} · <span class="seq">${seq} → ${esc(cpType(last.endType))} ${esc(sh(cleanTime(last.endClock)))}</span></div>` +
       (rows.length ? tables : '') + '</div>';
   });
   const f = (k, v) => v ? `<span><b>${k}</b> ${esc(v)}</span>` : '';
-  sheet.innerHTML = `<div class="cp-title">Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</div>
+  sheet.innerHTML = `<div class="cp-wrap">${qrBox()}<div class="cp-title">Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</div>
     <div class="cp-top"><span class="cp-day">${esc(S.dayLabel(dayType))}</span>
       ${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}</div>
     <div class="cp">${blocks.join('')}</div>
-    <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div>`;
+    <div class="foot">This is an alternate paddle, automatically generated, and might not match the official SEPTA paddle. Please verify. Your SEPTA paddle and dispatcher come first.</div></div>`;
+  fitPaddle();
 }
 
 main().catch(e => { console.error(e); sheet.innerHTML = '<div class="msg err">Could not load the paddle. Check your signal and try again.</div>'; });
