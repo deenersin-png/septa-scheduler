@@ -1,0 +1,78 @@
+/* Preferences: the PREFERENCES tab on My Run, and the colors on Paddles.
+   The form pieces are Detailed search's (pa-run-search.css). */
+.pf { font-family: 'IBM Plex Sans Condensed', system-ui, sans-serif; color: #08122b; padding-top: 2px !important; }
+.pf-p { font-size: 15px; line-height: 1.4; color: #3d4860; margin-top: 4px; }
+.pf .fs-chips:empty { display: none; }
+.pf-chip { min-width: 58px; min-height: 48px; padding: 6px 12px; border: 0; border-radius: 8px; cursor: pointer; font: 700 18px/1 'IBM Plex Sans Condensed', system-ui, sans-serif; }
+.pf-chip:focus-visible { outline: 3px solid #0b4ea2; outline-offset: 2px; }
+.pf .green, .pf-list .green, .pf-pop i.green, .btn-paddle.pf-green, .pf-rank.green { background: #12753a !important; border-color: #12753a !important; color: #fff !important; }
+.pf .yellow, .pf-pop i.yellow, .btn-paddle.pf-yellow, .pf-rank.yellow { background: #ffc72c !important; border-color: #ffc72c !important; color: #08122b !important; }
+.pf .red, .pf-list .red, .pf-pop i.red, .btn-paddle.pf-red, .pf-rank.red { background: #c8102e !important; border-color: #c8102e !important; color: #fff !important; }
+.pf-chip { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pf-sum span { padding: 4px 9px; border-radius: 5px; font-size: 14px; font-weight: 700; white-space: nowrap; }
+.pf-sum { display: grid; gap: 6px; margin-top: 10px; }
+.pf-sum:empty { display: none; }
+.pf-sum div { display: flex; align-items: center; gap: 6px; }
+.pf-sum b { flex: 0 0 68px; font-size: 15px; }
+.pf-foot { display: flex; gap: 10px; padding-top: 14px; }
+.pf-foot > * { min-height: 52px; border-radius: 8px; cursor: pointer; font: 700 17px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif; }
+.pf-foot .fs-go { display: flex; align-items: center; justify-content: center; text-decoration: none; text-align: center; padding: 0 10px; color: #fff !important; }
+
+/* Paddles: rank and match beside the PADDLE button; a tap says why. */
+button.pf-rank { border: 0; cursor: pointer; }
+button.pf-rank:focus-visible { outline: 3px solid #0b4ea2; outline-offset: -3px; }
+.pf-rank { flex-shrink: 0; border-radius: 4px; padding: 4px 7px; white-space: nowrap; font: 700 clamp(12px, 3.4cqi, 14px)/1.2 'IBM Plex Mono', monospace; }
+.pf-rank small { font-size: .85em; font-weight: 600; margin-left: 4px; }
+@container (max-width: 330px) { .pf-rank small { display: none; } }
+
+.pf-bg { position: fixed; inset: 0; z-index: 9990; background: rgba(8,18,43,.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.pf-pop { width: min(100%, 420px); max-height: 90vh; overflow-y: auto; background: #fff; color: #08122b; border-top: 4px solid #c8102e; border-radius: 8px; padding: 16px; font-family: 'IBM Plex Sans Condensed', system-ui, sans-serif; }
+.pf-pop-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pf-pop-h h2 { font-size: 21px; font-weight: 700; line-height: 1.2; }
+.pf-pop-h .pf-rank { font-size: 18px; }
+.pf-pop p { font-size: 16px; line-height: 1.4; margin-top: 8px; }
+.pf-pop ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.pf-pop li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid #cfd7e5; font-size: 16px; line-height: 1.3; }
+.pf-pop li i { flex: 0 0 14px; height: 14px; border-radius: 50%; }
+.pf-pop li span { flex: 1 1 auto; }
+.pf-pop li b { flex: 0 0 auto; font-weight: 700; }
+.pf-pop .pf-foot > * { flex: 1 1 0; text-align: center; }
+.pf-pop .pf-foot a { display: flex; align-items: center; justify-content: center; background: #fff; color: #0b4ea2; border: 2px solid #0b4ea2; text-decoration: none; padding: 0 8px; }
+.pf-pop .pf-foot button { background: #c8102e; color: #fff; border: 0; }
+
+/* The saved preferences as a list: My Run (locked) and the Account window. */
+.pf-list { margin-top: 12px; font-family: 'IBM Plex Sans Condensed', system-ui, sans-serif; color: #08122b; }
+.pf-list h4 { font-size: 16px; font-weight: 700; color: #06295a; border-bottom: 2px solid #0b4ea2; padding-bottom: 3px; }
+.pf-list dl { display: grid; grid-template-columns: 126px minmax(0,1fr); margin: 0; }
+.pf-list dt, .pf-list dd { margin: 0; padding: 8px 0; border-bottom: 1px solid #cfd7e5; font-size: 15px; line-height: 1.35; }
+.pf-list dt { color: #3d4860; font-weight: 600; }
+.pf-list dd { display: flex; flex-wrap: wrap; gap: 5px; font-weight: 700; }
+.pf-list dd span { padding: 2px 8px; border-radius: 5px; }
+.pf-acct { margin: 14px 0; }
+.pf-saved { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 5px; background: #12753a; color: #fff; font-size: 14px; }
+.pf-seg { display: flex; margin-top: 10px; border: 2px solid #0b4ea2; border-radius: 8px; overflow: hidden; }
+.pf-seg button { flex: 1 1 0; min-height: 46px; padding: 4px; border: 0; background: #fff; color: #0b4ea2; cursor: pointer; font: 700 16px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif; }
+.pf-seg button + button { border-left: 2px solid #0b4ea2; }
+.pf-seg button[aria-pressed="true"] { background: #0b4ea2; color: #fff; }
+.pf-seg button:focus-visible { outline: 3px solid #ffb700; outline-offset: -3px; }
+.pf-clear { margin-top: 12px; min-height: 44px; padding: 0; background: none; border: 0; color: #c8102e; text-decoration: underline; cursor: pointer; font: 700 16px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif; }
+.pf-stick { position: sticky; bottom: 0; background: #fff; padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); }
+
+/* Ranking the routes: Number 1, 2, 3 ..., best on top. */
+.pf-ladder { margin-top: 8px; }
+.pf-row { display: grid; grid-template-columns: 50px minmax(0,1fr); align-items: center; padding: 6px; border: 2px solid #cfd7e5; border-radius: 10px; background: #f3f5f9; }
+.pf-no { align-self: stretch; min-height: 48px; padding: 0; border: 0; background: none; color: #06295a; text-align: left; cursor: pointer; font: 700 24px/1 'IBM Plex Mono', monospace; }
+.pf-no small { display: block; margin-top: 3px; font: 600 13px/1 'IBM Plex Sans Condensed', system-ui, sans-serif; color: #56627a; }
+.pf-list dt.pf-n { font: 700 18px/1.35 'IBM Plex Mono', monospace; color: #06295a; }
+.pf-row .fs-chips { margin: 0; }
+.pf-drop { display: block; width: 100%; min-height: 48px; border: 2px dashed #8b97ad; border-radius: 10px; background: #fff; color: #56627a; font: 600 15px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif; }
+.pf-gap { display: block; width: 100%; height: 14px; padding: 0; border: 0; background: none; }
+.pf-gap.off { height: 8px; }
+.moving .pf-gap:not(.off) { height: 14px; background: linear-gradient(#8b97ad, #8b97ad) center / 100% 2px no-repeat; cursor: pointer; }
+.moving .pf-gap.over { background: linear-gradient(#0b4ea2, #0b4ea2) center / 100% 8px no-repeat; }
+.moving .pf-row { cursor: pointer; }
+.pf-row.over, .pf-drop.over { border-color: #0b4ea2; background: #dbe6f7; }
+.pf-chip[aria-pressed="true"] { outline: 4px solid #0b4ea2; outline-offset: 2px; }
+.pf-chip.gone { opacity: .25; }
+.pf-ghost { position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none; box-shadow: 0 6px 18px rgba(8,18,43,.45); }
+.pf-ghost.green { background: #12753a; color: #fff; } .pf-ghost.yellow { background: #ffc72c; color: #08122b; } .pf-ghost.red { background: #c8102e; color: #fff; }
