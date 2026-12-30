@@ -2170,10 +2170,22 @@ function render() {
           <div class="stat"><div class="stat-label">Pay hrs</div><div class="stat-val pay">${run.pay || '&mdash;'}${vMarkField(run, 'Pay hours', v => v.pay)}</div></div>
         </div>
         ${swingHtml}
+        ${differsHtml(run)}
         ${segsHtml ? `<div class="timeline">${segsHtml}${milesTotalHtml(run)}</div>` : ''}
       </div>`;
   }).join('');
   PaTags.resolveBlockTags(grid);
+}
+
+// SEPTA's run list or live schedule differs from the official paddle: a "!"
+// with what it says (data/official-differs.json, data/live-differs.json).
+let DIFFERS = null;
+const differsFile = f => fetch('data/' + f).then(r => r.json()).then(j => j.runs || {}).catch(() => ({}));
+Promise.all([import('./assets/pa-schedule.js'), differsFile('official-differs.json'), differsFile('live-differs.json')])
+  .then(([S, list, live]) => { DIFFERS = k => [S.runListText(list[k]), S.liveListText(live[k])].filter(Boolean); if (STATE.runs && STATE.runs.length) render(); }).catch(() => {});
+function differsHtml(run) {
+  const l = DIFFERS ? DIFFERS([STATE.currentDistrict, String(run.day || '').toLowerCase(), run.runno].join('|')) : [];
+  return l.map(t => `<div class="at-diff"><b class="pa-warn" aria-label="Attention">!</b> ${PaTags.esc(t)}</div>`).join('');
 }
 
 // ---- scheduled miles (data/<depot>/miles.json, tools/run-miles.py) ---------
