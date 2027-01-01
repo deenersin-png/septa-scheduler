@@ -306,6 +306,48 @@ export function knownBus(block, route, busyAt = () => false, sinceTs = 0) {
   return best ? best.vid : '';
 }
 
+// ---- one bus by its number (voice questions, pa-voice-core.js) ---------------
+const SEEN_MAX_S = 15 * 60;            // the feed keeps some buses for hours after their last signal
+/** Every bus online now, the latest signal first; null = SEPTA did not answer. */
+export async function onlineBuses() {
+  let raw;
+  try { raw = await request(ALL_ENDPOINTS, ''); } catch (_) { return null; }
+  if (!raw || !Array.isArray(raw.routes) || !raw.routes.length) return null;
+  const now = Date.now(), out = [];
+  for (const g of raw.routes) for (const [r, vs] of Object.entries(g)) for (const v of vs || []) {
+    const late = parseInt(v.late) || 0, id = String(v.VehicleID || v.label || '').trim();
+    if (!/^\d+$/.test(id) || Math.abs(late) >= 500 || now / 1000 - (parseInt(v.timestamp) || 0) > SEEN_MAX_S) continue;
+    out.push({ ts: +v.timestamp, vehicleId: id, route: String(v.route_id || r), block: String(v.BlockID || '').trim(), late, destination: v.destination || '' });
+  }
+  return out.sort((a, b) => b.ts - a.ts);
+}
+const SEEN_DAYS = 14;                  // as the Live page's search: older sightings don't count
+/** Where buses were last seen, newest first: [{ vehicleId, block, route, ts }], one
+ *  per block and route, from the poller's state.json and what this phone saw. */
+export async function sightings() {
+  const now = Date.now(), st = await (await fetch(STATE_URL + '?t=' + now)).json();
+  return [...Object.values(st.blocks || {}).map(b => ({ vehicleId: String(b.vehicleId || ''), block: String(b.blockId || ''), route: String(b.routeId || ''), ts: b.lastSeenAtMs || b.endedAtMs || 0 })),
+    ...readPairs().map(r => ({ block: r[0], route: r[1], vehicleId: r[2], ts: r[3] }))]
+    .filter(r => r.block && /^\d+$/.test(r.vehicleId) && +r.vehicleId && r.ts > now - SEEN_DAYS * 86400000).sort((a, b) => b.ts - a.ts);
+}
+/** { ok, buses } online on a block now: mostly one, but a number can be out on two routes. */
+export async function findOnBlock(block) {
+  const all = await onlineBuses();
+  return { ok: !!all, all: all || [], buses: (all || []).filter((b, i, a) => b.block === String(block) && a.findIndex(x => x.vehicleId === b.vehicleId) === i) };
+}
+/**
+ * { ok, bus, all }: `bus` = { vehicleId, route, block, late, destination } when
+ * SEPTA's live feed has it now, else null, with `all` buses online. ok false =
+ * SEPTA did not answer, which is not the same as offline.
+ */
+export async function findBus(vid) {
+  const all = await onlineBuses();
+  if (!all) return { ok: false, bus: null };
+  const hits = all.filter(b => b.vehicleId === String(vid));
+  if (hits.length) return { ok: true, bus: hits[0] };
+  return { ok: true, bus: null, all };
+}
+
 /** Plain-language one-liner (kept for callers that want text, not a card). */
 export function describe(v) {
   if (!v) return 'No live data for your leader — it may not be in service.';
