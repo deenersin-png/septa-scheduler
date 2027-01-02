@@ -183,7 +183,7 @@
    under the run scorecard (no heading between them). */
 .live-sect.mt-box{margin-top:-4px}
 /* My Run > Today: the day's departures as one list (assets/pa-day-list.js). */
-.dl{border:1px solid var(--line2);border-radius:4px;background:var(--ink2);overflow:hidden}
+.dl{--sans:'IBM Plex Sans Condensed',sans-serif;--mono:'IBM Plex Mono',monospace;font-family:var(--sans);border:1px solid var(--line2);border-radius:4px;background:var(--ink2);overflow:hidden}
 .dl-row + .dl-row{border-top:1px solid var(--line)}
 .dl-main{position:relative;display:flex;align-items:flex-start;gap:8px;width:100%;padding:10px 12px;border:0;background:transparent;color:var(--text);font:inherit;text-align:left;-webkit-tap-highlight-color:transparent}
 button.dl-main{cursor:pointer}
@@ -219,6 +219,7 @@ button.dl-main:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .dl-detour .dl-dot::before{display:none}
 .dl-detour .dl-t{white-space:normal}
 .dl-detour .dl-lead{margin-right:0}
+.dl-turn{padding-left:22px;text-indent:-22px} /* a long street wraps under its name */
 .dl-msg{font-size:14px;line-height:20px;color:var(--text);overflow-wrap:anywhere}
 .dl-gap:first-child{border-top:0}
 .dl-note{padding:12px;font-size:13px;line-height:20px;color:var(--mid);text-align:center}
